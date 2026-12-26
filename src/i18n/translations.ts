@@ -56,11 +56,18 @@ export interface Translations {
   revealStyleTitle: Record<TrumpRevealStyle, string>;
   revealStyleDesc: Record<TrumpRevealStyle, string>;
   revealInProgress: (name: string, styleName: string) => string;
+  revealOpeningTitle: (name: string) => string;
+  revealHighCardTag: string;
+  revealNormalCardTag: string;
   revealRedealBanner: string;
+  revealRedealQueenBanner: string;
+  revealRedealTopTrumpBanner: (mode: TopTrumpMode) => string;
+  revealReshuffleCardTag: string;
   revealBlindYourTitle: string;
   revealBlindYourDesc: string;
   revealBlindAiWait: (name: string) => string;
   revealDecidedBanner: (suitName: string) => string;
+  dominantSuitLabel: string;
   startRoundBtn: string;
   redealNowBtn: string;
 
@@ -77,6 +84,9 @@ export interface Translations {
   settingTopTrumpSeven: string;
   settingTopTrumpSix: string;
   settingTopTrumpNote: string;
+  settingTrumpSelectionMode: string;
+  settingTrumpModeOpenAlways: string;
+  settingTrumpModeChoose3: string;
   settingEven30: string;
   settingEven30Penalty4: string;
   settingEven30Penalty2: string;
@@ -177,13 +187,21 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       fourTableCards: 'По очереди 1 открытая + 7 карт каждому игроку; 4 карты на столе решают козырь.',
     },
     revealInProgress: (name, styleName) => `${name}: ${styleName}`,
-    revealRedealBanner: 'Три Валета/Дамы подряд — пересдача!',
+    revealOpeningTitle: (name) => `Открытие козыря · ${name}`,
+    revealHighCardTag: 'Старшая → ещё',
+    revealNormalCardTag: 'Главная масть!',
+    revealRedealBanner: '3 старшие карты! Перетасовка колоды…',
+    revealRedealQueenBanner: 'Открыта ♣Дама — перетасовка колоды!',
+    revealRedealTopTrumpBanner: (mode) =>
+      `Открыта ${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} — перетасовка колоды!`,
+    revealReshuffleCardTag: 'Перетасовка!',
     revealBlindYourTitle: 'Ваши 3 карты — выберите козырь',
     revealBlindYourDesc: 'Оцените первые 3 карты и объявите козырную масть.',
     revealBlindAiWait: (name) => `${name} смотрит 3 карты и выбирает козырь…`,
-    revealDecidedBanner: (suitName) => `Козырь кона: ${suitName}`,
-    startRoundBtn: 'Начать кон',
-    redealNowBtn: 'Пересдать',
+    revealDecidedBanner: (suitName) => `Главная масть: ${suitName}`,
+    dominantSuitLabel: 'Козырь',
+    startRoundBtn: 'Играть',
+    redealNowBtn: 'Перетасовать',
 
     settingsTitle: 'Настройки',
     settingsSectionAppearance: 'Внешний вид карт',
@@ -206,6 +224,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingTopTrumpSeven: '♣7 Кочерга',
     settingTopTrumpSix: '♣6 Шаха',
     settingTopTrumpNote: 'Применяется с нового кона или новой партии.',
+    settingTrumpSelectionMode: 'Определение козыря',
+    settingTrumpModeOpenAlways: 'Открытие карты',
+    settingTrumpModeChoose3: 'Выбор из 3 стилей',
     settingEven30: 'При счёте ровно 30 / 90',
     settingEven30Penalty4: '30 = +4 штр. (строго >30)',
     settingEven30Penalty2: '30 = +2 штр. (30 спасает)',
@@ -339,13 +360,21 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       fourTableCards: 'Deal 1 open + 7 cards per player clockwise; those 4 open cards decide trump.',
     },
     revealInProgress: (name, styleName) => `${name}: ${styleName}`,
-    revealRedealBanner: '3 Queens/Jacks in a row — Redealing!',
+    revealOpeningTitle: (name) => `Opening Trump Card · ${name}`,
+    revealHighCardTag: 'High card → next',
+    revealNormalCardTag: 'Dominant suit!',
+    revealRedealBanner: '3 high cards in a row! Reshuffling deck…',
+    revealRedealQueenBanner: 'Opened ♣Queen — Reshuffling deck!',
+    revealRedealTopTrumpBanner: (mode) =>
+      `Opened ${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} — Reshuffling deck!`,
+    revealReshuffleCardTag: 'Reshuffle!',
     revealBlindYourTitle: 'Your 3 Blind Cards — Pick Trump',
     revealBlindYourDesc: 'Inspect your first 3 cards and declare the trump suit.',
     revealBlindAiWait: (name) => `${name} is checking 3 blind cards…`,
-    revealDecidedBanner: (suitName) => `Round Trump: ${suitName}`,
-    startRoundBtn: 'Start Round',
-    redealNowBtn: 'Redeal',
+    revealDecidedBanner: (suitName) => `Dominant Suit: ${suitName}`,
+    dominantSuitLabel: 'Trump',
+    startRoundBtn: 'Play Round',
+    redealNowBtn: 'Reshuffle',
 
     settingsTitle: 'Settings',
     settingsSectionAppearance: 'Card Appearance',
@@ -368,6 +397,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingTopTrumpSeven: '♣7 Kocherga',
     settingTopTrumpSix: '♣6 Shakha',
     settingTopTrumpNote: 'Applies on the next deal or new match.',
+    settingTrumpSelectionMode: 'Trump Reveal Mode',
+    settingTrumpModeOpenAlways: 'Open Top Card',
+    settingTrumpModeChoose3: 'Choose (3 Styles)',
     settingEven30: 'Exact 30 / 90 Split',
     settingEven30Penalty4: '30 = +4 pen. (strict >30)',
     settingEven30Penalty2: '30 = +2 pen. (30 is safe)',

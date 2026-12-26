@@ -200,10 +200,24 @@ describe('Kozel scoring including exact 30/90 rule', () => {
   });
 });
 
-describe('Round 1 ♣J chooser, clockwise rotation & 3 Trump Reveal Styles', () => {
-  it('gives Round 1 trump choice to the ♣J holder and rotates clockwise on Round 2', () => {
+describe('Before-round Card Opening & Clockwise Rotation', () => {
+  it('defaults to openTopAlways before Round 1 and rotates starter clockwise each round', () => {
     const rng = seededRng(101);
     const initial = createNewMatch({}, rng);
+    expect(initial.phase).toBe('revealingTrump');
+    expect(initial.trumpReveal?.style).toBe('openTop');
+    expect(initial.trumpChooserSeat).toBe(0);
+    expect(initial.trumpReveal?.revealedCards).toHaveLength(1);
+
+    const round2 = startNextRound({ ...initial, phase: 'roundOver' }, rng);
+    expect(round2.phase).toBe('revealingTrump');
+    expect(round2.trumpReveal?.style).toBe('openTop');
+    expect(round2.trumpChooserSeat).toBe(1);
+  });
+
+  it('gives Round 1 trump choice to the ♣J holder in chooseStyle mode and rotates clockwise on Round 2', () => {
+    const rng = seededRng(101);
+    const initial = createNewMatch({ trumpSelectionMode: 'chooseStyle' }, rng);
     expect(initial.phase).toBe('chooseFirstTrump');
     const chooser = initial.trumpChooserSeat;
     expect(
@@ -220,22 +234,18 @@ describe('Round 1 ♣J chooser, clockwise rotation & 3 Trump Reveal Styles', () 
     expect(round2.trumpChooserSeat).toBe(((chooser + 1) % 4) as Seat);
   });
 
-  it('Style 1 (openTop): triggers redeal after 3 consecutive J/Q cards', () => {
+  it('Style 1 (openTop): opens up to 3 high cards (other Q/J) and reshuffles after 3 consecutive high cards', () => {
     const rng = seededRng(7);
-    let state = startNextRound(
-      { ...createNewMatch({}, rng), phase: 'roundOver' },
-      rng
-    );
-    state = startTrumpReveal(state, 'openTop', rng);
+    let state = createNewMatch({ topTrumpMode: 'seven' }, rng);
     expect(state.phase).toBe('revealingTrump');
 
-    // Inject a deck whose top 3 cards are Q/J/Q to deterministically test the 3-card redeal rule
+    // Top 3 cards are non-♣Q Queens/Jacks -> opens 1st, 2nd, 3rd, then reshuffles
     const riggedDeck = [
-      createCard('clubs', 'Q'),
+      createCard('spades', 'Q'),
       createCard('spades', 'J'),
       createCard('hearts', 'Q'),
       ...createDeck('seven').filter(
-        (c) => !['Q_clubs', 'J_spades', 'Q_hearts'].includes(c.id)
+        (c) => !['Q_spades', 'J_spades', 'Q_hearts'].includes(c.id)
       ),
     ];
 
@@ -248,30 +258,115 @@ describe('Round 1 ♣J chooser, clockwise rotation & 3 Trump Reveal Styles', () 
         nextDeckIndex: 1,
         decidedTrump: null,
         needsRedeal: false,
+        redealReason: null,
       },
     };
 
-    // 2nd card is J -> still undecided, no redeal yet
+    // 2nd card is ♠J -> still undecided, opens 3rd next
     state = advanceTrumpReveal(state, rng);
     expect(state.trumpReveal?.revealedCards).toHaveLength(2);
     expect(state.trumpReveal?.decidedTrump).toBeNull();
     expect(state.trumpReveal?.needsRedeal).toBe(false);
 
-    // 3rd card is Q -> 3 non-trump face cards => needsRedeal!
+    // 3rd card is ♥Q -> 3 high cards => needsRedeal ('threeHighCards')!
     state = advanceTrumpReveal(state, rng);
     expect(state.trumpReveal?.revealedCards).toHaveLength(3);
     expect(state.trumpReveal?.needsRedeal).toBe(true);
+    expect(state.trumpReveal?.redealReason).toBe('threeHighCards');
 
-    // Next advance triggers actual redeal and increments redealCount
+    // Next advance reshuffles deck and restarts opening from card #1
     state = advanceTrumpReveal(state, rng);
     expect(state.trumpReveal?.redealCount).toBe(1);
     expect(state.trumpReveal?.revealedCards).toHaveLength(1);
   });
 
+  it('Style 1 (openTop): immediately reshuffles if ♣Q or catching card (♣7 / ♣6) is opened', () => {
+    const rng = seededRng(13);
+
+    // Case A: ♣Q opened on card #2 -> immediate reshuffle ('queenOfClubs')
+    let stateQ = createNewMatch({ topTrumpMode: 'seven' }, rng);
+    const deckWithQ = [
+      createCard('hearts', 'J'),
+      createCard('clubs', 'Q'),
+      ...createDeck('seven').filter(
+        (c) => !['J_hearts', 'Q_clubs'].includes(c.id)
+      ),
+    ];
+    stateQ = {
+      ...stateQ,
+      trumpReveal: {
+        ...stateQ.trumpReveal!,
+        deck: deckWithQ,
+        revealedCards: [{ seat: 0, card: deckWithQ[0] }],
+        nextDeckIndex: 1,
+        decidedTrump: null,
+        needsRedeal: false,
+        redealReason: null,
+      },
+    };
+    stateQ = advanceTrumpReveal(stateQ, rng);
+    expect(stateQ.trumpReveal?.revealedCards).toHaveLength(2);
+    expect(stateQ.trumpReveal?.needsRedeal).toBe(true);
+    expect(stateQ.trumpReveal?.redealReason).toBe('queenOfClubs');
+
+    // Case B: ♣7 (seven mode) opened on card #2 -> immediate reshuffle ('topTrump')
+    let state7 = createNewMatch({ topTrumpMode: 'seven' }, rng);
+    const deckWith7 = [
+      createCard('diamonds', 'Q'),
+      createCard('clubs', '7'),
+      ...createDeck('seven').filter(
+        (c) => !['Q_diamonds', '7_clubs'].includes(c.id)
+      ),
+    ];
+    state7 = {
+      ...state7,
+      trumpReveal: {
+        ...state7.trumpReveal!,
+        deck: deckWith7,
+        revealedCards: [{ seat: 0, card: deckWith7[0] }],
+        nextDeckIndex: 1,
+        decidedTrump: null,
+        needsRedeal: false,
+        redealReason: null,
+      },
+    };
+    state7 = advanceTrumpReveal(state7, rng);
+    expect(state7.trumpReveal?.needsRedeal).toBe(true);
+    expect(state7.trumpReveal?.redealReason).toBe('topTrump');
+
+    // Case C: ♣6 (six / Шаха mode) opened on card #2 -> immediate reshuffle ('topTrump')
+    let state6 = createNewMatch({ topTrumpMode: 'six' }, rng);
+    const deckWith6 = [
+      createCard('spades', 'J'),
+      createCard('clubs', '6'),
+      ...createDeck('six').filter(
+        (c) => !['J_spades', '6_clubs'].includes(c.id)
+      ),
+    ];
+    state6 = {
+      ...state6,
+      trumpReveal: {
+        ...state6.trumpReveal!,
+        deck: deckWith6,
+        revealedCards: [{ seat: 0, card: deckWith6[0] }],
+        nextDeckIndex: 1,
+        decidedTrump: null,
+        needsRedeal: false,
+        redealReason: null,
+      },
+    };
+    state6 = advanceTrumpReveal(state6, rng);
+    expect(state6.trumpReveal?.needsRedeal).toBe(true);
+    expect(state6.trumpReveal?.redealReason).toBe('topTrump');
+  });
+
   it('Style 2 (blindThree): deals 3 blind cards, lets chooser pick suit, and deals 32 unique cards', () => {
     const rng = seededRng(55);
     let state = startNextRound(
-      { ...createNewMatch({}, rng), phase: 'roundOver' },
+      {
+        ...createNewMatch({ trumpSelectionMode: 'chooseStyle' }, rng),
+        phase: 'roundOver',
+      },
       rng
     );
     state = startTrumpReveal(state, 'blindThree', rng);
@@ -300,27 +395,36 @@ describe('Round 1 ♣J chooser, clockwise rotation & 3 Trump Reveal Styles', () 
       ])
     ).toBe('hearts');
 
-    // All 4 J/Q returns null (triggers redeal)
+    // All 4 J/Q/♣7 returns null (triggers redeal)
     expect(
       decideTrumpFromFourCards([
         { seat: 0, card: createCard('clubs', 'Q') },
         { seat: 1, card: createCard('spades', 'J') },
-        { seat: 2, card: createCard('hearts', 'Q') },
+        { seat: 2, card: createCard('clubs', '7') },
         { seat: 3, card: createCard('diamonds', 'J') },
       ])
     ).toBeNull();
 
     const rng = seededRng(88);
     let state = startNextRound(
-      { ...createNewMatch({}, rng), phase: 'roundOver' },
+      {
+        ...createNewMatch({ trumpSelectionMode: 'chooseStyle' }, rng),
+        phase: 'roundOver',
+      },
       rng
     );
     state = startTrumpReveal(state, 'fourTableCards', rng);
     expect(state.trumpReveal?.revealedCards).toHaveLength(1);
     expect(state.hands[state.trumpChooserSeat]).toHaveLength(7);
 
-    // Advance 3 more steps to reveal all 4 players
-    for (let i = 0; i < 3; i++) {
+    // Advance through sequential reveals (and any automatic reshuffle if ♣Q or ♣7 opens)
+    let guard = 0;
+    while (
+      state.phase === 'revealingTrump' &&
+      !state.trumpReveal?.decidedTrump &&
+      guard < 30
+    ) {
+      guard++;
       state = advanceTrumpReveal(state, rng);
     }
     expect(state.trumpReveal?.revealedCards).toHaveLength(4);

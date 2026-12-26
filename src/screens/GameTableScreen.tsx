@@ -56,9 +56,9 @@ const TRICK_SWEEP_MS: Record<AiSpeed, number> = {
 };
 
 const REVEAL_STEP_MS: Record<AiSpeed, number> = {
-  fast: 480,
-  normal: 780,
-  relaxed: 1150,
+  fast: 650,
+  normal: 1050,
+  relaxed: 1450,
 };
 
 const SUIT_GLYPH: Record<Suit, string> = {
@@ -67,6 +67,10 @@ const SUIT_GLYPH: Record<Suit, string> = {
   hearts: '♥',
   diamonds: '♦',
 };
+
+function isRedSuit(suit: Suit): boolean {
+  return suit === 'hearts' || suit === 'diamonds';
+}
 
 function triggerLightHaptic(): void {
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
@@ -103,7 +107,7 @@ export const GameTableScreen: React.FC = () => {
     state.roundTopTrumpMode,
   ]);
 
-  // 1. Round 1 AI ♣J trump choice
+  // 1. Round 1 AI ♣J trump choice (when in chooseStyle mode)
   useEffect(() => {
     if (state.phase !== 'chooseFirstTrump' || state.trumpChooserSeat === 0) return;
     const timer = setTimeout(() => {
@@ -165,11 +169,11 @@ export const GameTableScreen: React.FC = () => {
       return () => clearTimeout(timer);
     }
 
-    // Style 1 & Style 3 stepping, redeal, or finalizing
+    // Style 1 & Style 3 stepping, reshuffle pause, or decided dominant suit pause
     const delay = reveal.needsRedeal
-      ? REVEAL_STEP_MS[state.settings.aiSpeed] + 550
+      ? REVEAL_STEP_MS[state.settings.aiSpeed] + 900
       : reveal.decidedTrump
-        ? REVEAL_STEP_MS[state.settings.aiSpeed] + 450
+        ? REVEAL_STEP_MS[state.settings.aiSpeed] + 1500
         : REVEAL_STEP_MS[state.settings.aiSpeed];
 
     const timer = setTimeout(() => {
@@ -304,7 +308,12 @@ export const GameTableScreen: React.FC = () => {
   } else if (state.phase === 'revealingTrump' && state.trumpReveal) {
     const rev = state.trumpReveal;
     if (rev.needsRedeal) {
-      statusBanner = t.revealRedealBanner;
+      statusBanner =
+        rev.redealReason === 'queenOfClubs'
+          ? t.revealRedealQueenBanner
+          : rev.redealReason === 'topTrump'
+            ? t.revealRedealTopTrumpBanner(state.roundTopTrumpMode)
+            : t.revealRedealBanner;
       statusHighlight = true;
     } else if (rev.decidedTrump) {
       statusBanner = t.revealDecidedBanner(t.suitNames[rev.decidedTrump]);
@@ -526,37 +535,98 @@ export const GameTableScreen: React.FC = () => {
         );
       }
 
-      // Style 1: Open top card(s) (1..3 cards side by side)
+      // Style 1: Open top card(s) (1..3 cards side by side with clear high-card vs dominant-suit labels)
       if (rev.style === 'openTop') {
         return (
-          <Pressable onPress={handleTapRevealContinue} style={styles.revealStage}>
+          <View style={styles.promptPanel}>
+            <Text style={styles.promptTitle}>
+              {t.revealOpeningTitle(t.seatNames[rev.chooserSeat])}
+            </Text>
+
             <View style={styles.revealCardsRow}>
-              {rev.revealedCards.map((entry, idx) => (
-                <PlayingCard
-                  key={`${entry.card.id}_${idx}`}
-                  card={entry.card}
-                  trumpSuit={rev.decidedTrump ?? 'clubs'}
-                  topTrumpMode={state.roundTopTrumpMode}
-                  language={state.settings.language}
-                  faceStyle={faceStyle}
-                  width={layout.trickCardWidth}
-                  height={layout.trickCardHeight}
-                  highlighted={
-                    rev.decidedTrump !== null &&
-                    idx === rev.revealedCards.length - 1
-                  }
-                  hideTrumpBadges={!rev.decidedTrump}
-                />
-              ))}
+              {rev.revealedCards.map((entry, idx) => {
+                const isLast = idx === rev.revealedCards.length - 1;
+                const isDecidingCard = rev.decidedTrump !== null && isLast;
+                return (
+                  <View key={`${entry.card.id}_${idx}`} style={styles.revealCardColumn}>
+                    <Text style={styles.revealCardIndex}>#{idx + 1}</Text>
+                    <PlayingCard
+                      card={entry.card}
+                      trumpSuit={rev.decidedTrump ?? 'clubs'}
+                      topTrumpMode={state.roundTopTrumpMode}
+                      language={state.settings.language}
+                      faceStyle={faceStyle}
+                      width={layout.trickCardWidth}
+                      height={layout.trickCardHeight}
+                      highlighted={isDecidingCard}
+                      hideTrumpBadges={!rev.decidedTrump}
+                    />
+                    <Text
+                      style={[
+                        styles.revealCardTag,
+                        isDecidingCard
+                          ? styles.revealCardTagSuccess
+                          : styles.revealCardTagHigh,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {isDecidingCard
+                        ? t.revealNormalCardTag
+                        : isLast && rev.needsRedeal
+                          ? t.revealReshuffleCardTag
+                          : t.revealHighCardTag}
+                    </Text>
+                  </View>
+                );
+              })}
             </View>
-            {(rev.decidedTrump || rev.needsRedeal) && (
-              <View style={styles.revealActionPill}>
-                <Text style={styles.revealActionText}>
-                  {rev.needsRedeal ? t.redealNowBtn : t.startRoundBtn}
+
+            {rev.decidedTrump && (
+              <View style={styles.dominantCallout}>
+                <Text
+                  style={[
+                    styles.dominantCalloutGlyph,
+                    {
+                      color: isRedSuit(rev.decidedTrump)
+                        ? '#FF6B73'
+                        : PALETTE.textPrimary,
+                    },
+                  ]}
+                >
+                  {SUIT_GLYPH[rev.decidedTrump]}
+                </Text>
+                <Text style={styles.dominantCalloutText}>
+                  {t.revealDecidedBanner(t.suitNames[rev.decidedTrump])}
                 </Text>
               </View>
             )}
-          </Pressable>
+
+            {rev.needsRedeal && (
+              <View style={styles.redealCallout}>
+                <Text style={styles.redealCalloutText}>
+                  {rev.redealReason === 'queenOfClubs'
+                    ? t.revealRedealQueenBanner
+                    : rev.redealReason === 'topTrump'
+                      ? t.revealRedealTopTrumpBanner(state.roundTopTrumpMode)
+                      : t.revealRedealBanner}
+                </Text>
+              </View>
+            )}
+
+            {(rev.decidedTrump || rev.needsRedeal) && (
+              <Pressable
+                onPress={handleTapRevealContinue}
+                style={({ pressed }) => [
+                  styles.revealActionPill,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.revealActionText}>
+                  {rev.needsRedeal ? t.redealNowBtn : t.startRoundBtn}
+                </Text>
+              </Pressable>
+            )}
+          </View>
         );
       }
 
@@ -609,7 +679,7 @@ export const GameTableScreen: React.FC = () => {
       }
     }
 
-    // Default: Trick play arena
+    // Default: Trick play arena with persistent Dominant Suit center watermark
     return (
       <Pressable
         onPress={handleSweepNow}
@@ -618,7 +688,25 @@ export const GameTableScreen: React.FC = () => {
           { width: trickBoxWidth, height: trickBoxHeight },
         ]}
       >
-        <View style={styles.trickRing} />
+        <View style={styles.trickRing}>
+          <View pointerEvents="none" style={styles.watermarkWrap}>
+            <Text
+              style={[
+                styles.watermarkGlyph,
+                {
+                  color: isRedSuit(state.trumpSuit)
+                    ? 'rgba(255, 107, 115, 0.24)'
+                    : 'rgba(246, 223, 152, 0.22)',
+                },
+              ]}
+            >
+              {SUIT_GLYPH[state.trumpSuit]}
+            </Text>
+            <Text style={styles.watermarkLabel}>
+              {t.dominantSuitLabel.toUpperCase()}
+            </Text>
+          </View>
+        </View>
         {renderTrickSlot(2, { transform: [{ translateY: -offsetY }] })}
         {renderTrickSlot(1, { transform: [{ translateX: -offsetX }] })}
         {renderTrickSlot(3, { transform: [{ translateX: offsetX }] })}
@@ -876,22 +964,40 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: 'rgba(229, 185, 78, 0.24)',
     backgroundColor: 'rgba(7, 42, 30, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  watermarkWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  watermarkGlyph: {
+    fontSize: 54,
+    lineHeight: 58,
+    fontWeight: '900',
+  },
+  watermarkLabel: {
+    color: 'rgba(246, 223, 152, 0.34)',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    marginTop: -2,
   },
   trickCardWrap: {
     position: 'absolute',
   },
   promptPanel: {
     width: '100%',
-    maxWidth: 330,
-    backgroundColor: 'rgba(6, 26, 19, 0.92)',
+    maxWidth: 350,
+    backgroundColor: 'rgba(6, 26, 19, 0.94)',
     borderRadius: 18,
     borderWidth: 1.5,
-    borderColor: 'rgba(229, 185, 78, 0.48)',
+    borderColor: 'rgba(229, 185, 78, 0.52)',
     padding: 12,
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.4,
+    shadowOpacity: 0.42,
     shadowRadius: 10,
     elevation: 10,
   },
@@ -961,26 +1067,80 @@ const styles = StyleSheet.create({
     marginTop: 2,
     lineHeight: 14,
   },
-  revealStage: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
   revealCardsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'center',
     gap: 8,
+    marginTop: 10,
+  },
+  revealCardColumn: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  revealCardIndex: {
+    color: PALETTE.textMuted,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  revealCardTag: {
+    fontSize: 10,
+    fontWeight: '800',
+    textAlign: 'center',
+    maxWidth: 88,
+  },
+  revealCardTagHigh: {
+    color: '#F6B87A',
+  },
+  revealCardTagSuccess: {
+    color: PALETTE.goldSoft,
+  },
+  dominantCallout: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(229, 185, 78, 0.18)',
+    borderWidth: 1,
+    borderColor: PALETTE.gold,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  dominantCalloutGlyph: {
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  dominantCalloutText: {
+    color: PALETTE.goldSoft,
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  redealCallout: {
+    marginTop: 10,
+    backgroundColor: 'rgba(224, 72, 72, 0.2)',
+    borderWidth: 1,
+    borderColor: PALETTE.danger,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  redealCalloutText: {
+    color: '#FFB3B3',
+    fontSize: 12.5,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   revealActionPill: {
+    marginTop: 10,
     backgroundColor: PALETTE.gold,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingHorizontal: 22,
+    paddingVertical: 8,
   },
   revealActionText: {
     color: '#1A1204',
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '800',
   },
   bannerWrap: {

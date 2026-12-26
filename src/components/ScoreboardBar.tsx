@@ -55,16 +55,45 @@ export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
         </View>
       </View>
 
-      {/* Center: Round, Top Trump Badge, Active Trump Suit, Eggs */}
+      {/* Center: Round, Top Trump Badge, Dominant Suit Pill, Eggs */}
       <View style={styles.centerBox}>
         <Text style={styles.roundText}>
           {t.round} {state.roundNumber} · {t.topTrumpBadge[state.roundTopTrumpMode]}
         </Text>
         <View style={styles.badgesRow}>
-          <View style={styles.trumpChip}>
-            <Text style={styles.trumpChipText}>
-              {trumpPending ? `${t.trump}: ?` : t.suitNames[displayedTrumpSuit]}
-            </Text>
+          <View
+            style={[
+              styles.trumpChip,
+              !trumpPending && styles.trumpChipActive,
+            ]}
+          >
+            {trumpPending ? (
+              <Text style={styles.trumpChipText}>{t.trump}: ?</Text>
+            ) : (
+              <Text style={styles.trumpChipText}>
+                <Text
+                  style={[
+                    styles.trumpGlyphInline,
+                    {
+                      color:
+                        displayedTrumpSuit === 'hearts' ||
+                        displayedTrumpSuit === 'diamonds'
+                          ? '#FF6B73'
+                          : '#FFFFFF',
+                    },
+                  ]}
+                >
+                  {displayedTrumpSuit === 'clubs'
+                    ? '♣'
+                    : displayedTrumpSuit === 'spades'
+                      ? '♠'
+                      : displayedTrumpSuit === 'hearts'
+                        ? '♥'
+                        : '♦'}{' '}
+                </Text>
+                {t.suitNames[displayedTrumpSuit].replace(/\s*[♣♠♥♦]/, '')}
+              </Text>
+            )}
           </View>
           {state.pendingEggsBonus > 0 && (
             <View style={styles.eggsChip}>
@@ -212,14 +241,23 @@ const styles = StyleSheet.create({
     backgroundColor: PALETTE.goldDim,
     borderWidth: 1,
     borderColor: 'rgba(229, 185, 78, 0.45)',
-    borderRadius: 8,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  trumpChipActive: {
+    backgroundColor: 'rgba(229, 185, 78, 0.28)',
+    borderWidth: 1.5,
+    borderColor: PALETTE.gold,
   },
   trumpChipText: {
     color: PALETTE.goldSoft,
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  trumpGlyphInline: {
+    fontSize: 14,
+    fontWeight: '900',
   },
   eggsChip: {
     backgroundColor: 'rgba(217, 107, 67, 0.25)',

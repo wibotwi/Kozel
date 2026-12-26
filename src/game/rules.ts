@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   topTrumpMode: 'seven',
   even30Rule: 'penalty4',
   catchQueenOfClubsRule: true,
+  trumpSelectionMode: 'openTopAlways',
   matchPenaltyLimit: 12,
   aiDifficulty: 'medium',
   aiSpeed: 'normal',
@@ -138,10 +139,28 @@ export function isKocherga(
 }
 
 /**
- * Queens and Jacks cannot decide the trump suit during Style 1 / Style 3 reveal.
+ * Permanent high cards (Queens, Jacks, and top trump ♣7/♣6) do not decide the dominant suit
+ * when opening cards before a round.
  */
-export function isPermanentFaceCard(card: Card): boolean {
-  return card.rank === 'J' || card.rank === 'Q';
+export function isPermanentFaceCard(
+  card: Card,
+  topTrumpMode: TopTrumpMode = 'seven'
+): boolean {
+  return card.rank === 'J' || card.rank === 'Q' || isTopTrump(card, topTrumpMode);
+}
+
+/**
+ * Checks whether opening this card triggers an IMMEDIATE reshuffle:
+ * - Queen of Clubs (♣Q, the queen that gets caught)
+ * - Top trump (♣7 Кочерга or ♣6 Шаха, the card that catches ♣Q)
+ */
+export function getImmediateReshuffleReason(
+  card: Card,
+  topTrumpMode: TopTrumpMode = 'seven'
+): 'queenOfClubs' | 'topTrump' | null {
+  if (card.suit === 'clubs' && card.rank === 'Q') return 'queenOfClubs';
+  if (isTopTrump(card, topTrumpMode)) return 'topTrump';
+  return null;
 }
 
 /**
@@ -408,8 +427,13 @@ export function findLowestTrumpHolder(
  * - Suit appearing most frequently among the remaining cards wins.
  * - Tie-breaker: highest plain rank (A > 10 > K > 9 > 8 > 7 > 6), then suit priority (♣ > ♠ > ♥ > ♦).
  */
-export function decideTrumpFromFourCards(revealed: RevealedTableCard[]): Suit | null {
-  const eligible = revealed.filter((entry) => !isPermanentFaceCard(entry.card));
+export function decideTrumpFromFourCards(
+  revealed: RevealedTableCard[],
+  topTrumpMode: TopTrumpMode = 'seven'
+): Suit | null {
+  const eligible = revealed.filter(
+    (entry) => !isPermanentFaceCard(entry.card, topTrumpMode)
+  );
   if (eligible.length === 0) {
     return null;
   }

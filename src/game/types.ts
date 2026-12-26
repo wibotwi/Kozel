@@ -43,13 +43,17 @@ export type CardBackStyle = 'crimson' | 'navy' | 'emerald' | 'obsidian';
 
 export type TrumpRevealStyle = 'openTop' | 'blindThree' | 'fourTableCards';
 
+export type TrumpSelectionMode = 'openTopAlways' | 'chooseStyle';
+
 export interface GameSettings {
-  /** Top permanent trump: ♣7 (Кочерга) or ♣6 (Шаха) */
+  /** Top permanent trump: ♣7 («Кочерга») or ♣6 («Шаха») */
   topTrumpMode: TopTrumpMode;
   /** Exact 30/90 rule: penalty4 (<=30 gets +4) or penalty2 (<30 gets +4, 30 gets +2) */
   even30Rule: Even30Rule;
   /** Classic rule: catching opposing ♣Q with top trump (♣7/♣6) immediately penalizes +4 */
   catchQueenOfClubsRule: boolean;
+  /** Before each round: always open top card (default) or let starter choose from 3 reveal styles */
+  trumpSelectionMode: TrumpSelectionMode;
   /** Target penalty points to lose the match (classic = 12) */
   matchPenaltyLimit: number;
   aiDifficulty: AiDifficulty;
@@ -112,8 +116,9 @@ export interface TrumpRevealState {
   blindHand: Card[];
   /** Partial hands dealt during Style 3 (7 hidden cards per revealed seat) */
   partialHands: Record<Seat, Card[]>;
-  /** True when 3 consecutive J/Q in Style 1 (or 4 J/Q in Style 3) force a redeal */
+  /** True when ♣Q, top trump (♣7/♣6), or 3 consecutive high cards force a reshuffle */
   needsRedeal: boolean;
+  redealReason: 'queenOfClubs' | 'topTrump' | 'threeHighCards' | null;
   redealCount: number;
   /** Set once the trump suit has been decided */
   decidedTrump: Suit | null;

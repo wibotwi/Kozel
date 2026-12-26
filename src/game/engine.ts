@@ -4,6 +4,7 @@ import {
   DEFAULT_SETTINGS,
   evaluateRoundOutcome,
   findJackOfClubsHolder,
+  getImmediateReshuffleReason,
   getNextSeat,
   isCardPlayable,
   isPermanentFaceCard,
@@ -51,6 +52,37 @@ export function createNewMatch(
   rng: () => number = Math.random
 ): GameState {
   const mergedSettings: GameSettings = { ...DEFAULT_SETTINGS, ...settings };
+
+  if (mergedSettings.trumpSelectionMode === 'openTopAlways') {
+    const starter: Seat = 0;
+    const baseState: GameState = {
+      phase: 'chooseRevealStyle',
+      roundNumber: 1,
+      trumpSuit: 'clubs',
+      roundTopTrumpMode: mergedSettings.topTrumpMode,
+      trumpChooserSeat: starter,
+      trumpReveal: null,
+      lastRevealStyle: null,
+      hands: emptyHands(),
+      currentTrick: [],
+      currentTurn: starter,
+      trickLeader: starter,
+      lastCompletedTrick: null,
+      playedCards: [],
+      teamARoundPoints: 0,
+      teamBRoundPoints: 0,
+      teamATricks: 0,
+      teamBTricks: 0,
+      teamAPenalty: 0,
+      teamBPenalty: 0,
+      pendingEggsBonus: 0,
+      lastRoundWinnerTeam: null,
+      lastRoundSummary: null,
+      settings: mergedSettings,
+    };
+    return startTrumpReveal(baseState, 'openTop', rng);
+  }
+
   const hands = dealPreTrumpHands(mergedSettings.topTrumpMode, rng);
   const jackHolder = findJackOfClubsHolder(hands);
 
@@ -108,8 +140,8 @@ export function selectFirstTrump(state: GameState, suit: Suit): GameState {
 
 /**
  * Advances to the next round (or starts a new match if matchOver).
- * From Round 2 onward, the trump chooser rotates clockwise and picks
- * one of the 3 trump reveal styles.
+ * The starting player rotates clockwise each round and either immediately
+ * opens the top card (`openTopAlways`) or chooses from 3 reveal styles (`chooseStyle`).
  */
 export function startNextRound(
   state: GameState,
@@ -120,7 +152,7 @@ export function startNextRound(
   }
 
   const nextChooser = getNextSeat(state.trumpChooserSeat);
-  return {
+  const baseNext: GameState = {
     ...state,
     phase: 'chooseRevealStyle',
     roundNumber: state.roundNumber + 1,
@@ -139,11 +171,16 @@ export function startNextRound(
     teamBTricks: 0,
     lastRoundSummary: null,
   };
+
+  if (state.settings.trumpSelectionMode === 'openTopAlways') {
+    return startTrumpReveal(baseNext, 'openTop', rng);
+  }
+  return baseNext;
 }
 
 /**
- * Initiates one of the 3 trump reveal styles for Round 2+:
- * - `openTop`: flips top card; if J/Q draws next up to 3, else redeal
+ * Initiates one of the 3 trump reveal styles:
+ * - `openTop`: flips top card; if high card (Q, J, or ♣7/♣6) draws next up to 3, else reshuffles and restarts
  * - `blindThree`: deals 3 blind cards to chooser who then chooses trump suit
  * - `fourTableCards`: opens 1 card + deals 7 per player clockwise; 4 table cards decide trump
  */
@@ -163,7 +200,8 @@ export function startTrumpReveal(
 
   if (style === 'openTop') {
     const firstCard = deck[0];
-    const isJQ = isPermanentFaceCard(firstCard);
+    const immediateReason = getImmediateReshuffleReason(firstCard, mode);
+    const isHigh = isPermanentFaceCard(firstCard, mode);
     const reveal: TrumpRevealState = {
       style: 'openTop',
       chooserSeat: chooser,
@@ -172,9 +210,10 @@ export function startTrumpReveal(
       nextDeckIndex: 1,
       blindHand: [],
       partialHands: emptyHands(),
-      needsRedeal: false,
+      needsRedeal: immediateReason !== null,
+      redealReason: immediateReason,
       redealCount: prevRedealCount,
-      decidedTrump: isJQ ? null : firstCard.suit,
+      decidedTrump: isHigh ? null : firstCard.suit,
       awaitingSuitChoice: false,
     };
     return {
@@ -200,6 +239,7 @@ export function startTrumpReveal(
       blindHand,
       partialHands: emptyHands(),
       needsRedeal: false,
+      redealReason: null,
       redealCount: prevRedealCount,
       decidedTrump: null,
       awaitingSuitChoice: true,
@@ -218,6 +258,7 @@ export function startTrumpReveal(
   const firstSeven = deck.slice(1, 8);
   const partialHands = emptyHands();
   partialHands[chooser] = sortHandPreTrump(firstSeven, mode);
+  const immediateReason = getImmediateReshuffleReason(firstOpen, mode);
 
   const reveal: TrumpRevealState = {
     style: 'fourTableCards',
@@ -227,7 +268,8 @@ export function startTrumpReveal(
     nextDeckIndex: 8,
     blindHand: [],
     partialHands,
-    needsRedeal: false,
+    needsRedeal: immediateReason !== null,
+    redealReason: immediateReason,
     redealCount: prevRedealCount,
     decidedTrump: null,
     awaitingSuitChoice: false,
@@ -243,8 +285,8 @@ export function startTrumpReveal(
 }
 
 /**
- * Advances a multi-step reveal (Style 1 redrawing after J/Q, Style 3 revealing next player's card + 7 cards,
- * or redealing when 3 consecutive J/Q in Style 1 or 4 J/Q in Style 3).
+ * Advances a multi-step reveal (Style 1 redrawing after high card, Style 3 revealing next player's card + 7 cards,
+ * or reshuffling when ♣Q, ♣7/♣6, or 3 consecutive high cards appear).
  */
 export function advanceTrumpReveal(
   state: GameState,
@@ -273,15 +315,19 @@ export function advanceTrumpReveal(
     return finalizeTrumpReveal(state);
   }
 
-  // Style 1: flip next top card (up to 3 total)
+  // Style 1: flip next top card (up to 3 total; immediate reshuffle on ♣Q or ♣7/♣6)
   if (reveal.style === 'openTop') {
     const nextCard = reveal.deck[reveal.nextDeckIndex];
     const nextRevealed: RevealedTableCard[] = [
       ...reveal.revealedCards,
       { seat: reveal.chooserSeat, card: nextCard },
     ];
-    const isJQ = isPermanentFaceCard(nextCard);
-    const hitThreeNonTrumps = isJQ && nextRevealed.length >= 3;
+    const immediateReason = getImmediateReshuffleReason(nextCard, mode);
+    const isHigh = isPermanentFaceCard(nextCard, mode);
+    const hitThreeHighCards = isHigh && nextRevealed.length >= 3;
+
+    const redealReason =
+      immediateReason ?? (hitThreeHighCards ? 'threeHighCards' : null);
 
     return {
       ...state,
@@ -289,8 +335,9 @@ export function advanceTrumpReveal(
         ...reveal,
         revealedCards: nextRevealed,
         nextDeckIndex: reveal.nextDeckIndex + 1,
-        decidedTrump: isJQ ? null : nextCard.suit,
-        needsRedeal: hitThreeNonTrumps,
+        decidedTrump: isHigh ? null : nextCard.suit,
+        needsRedeal: redealReason !== null,
+        redealReason,
       },
     };
   }
@@ -317,12 +364,16 @@ export function advanceTrumpReveal(
       [nextSeat]: sortHandPreTrump(sevenCards, mode),
     };
 
+    const immediateReason = getImmediateReshuffleReason(openCard, mode);
     let decidedTrump: Suit | null = null;
-    let needsRedeal = false;
-    if (nextRevealed.length === 4) {
-      decidedTrump = decideTrumpFromFourCards(nextRevealed);
+    let needsRedeal = immediateReason !== null;
+    let redealReason: TrumpRevealState['redealReason'] = immediateReason;
+
+    if (!needsRedeal && nextRevealed.length === 4) {
+      decidedTrump = decideTrumpFromFourCards(nextRevealed, mode);
       if (decidedTrump === null) {
         needsRedeal = true;
+        redealReason = 'threeHighCards';
       }
     }
 
@@ -336,6 +387,7 @@ export function advanceTrumpReveal(
         partialHands: nextPartialHands,
         decidedTrump,
         needsRedeal,
+        redealReason,
       },
     };
   }
@@ -582,13 +634,16 @@ export function updateSettings(
     ...patch,
   };
 
-  // If player toggles ♣7 vs ♣6 before Round 1 even starts playing, re-deal cleanly with new mode
+  // If player toggles ♣7/♣6 or trump selection mode before Round 1 starts playing, re-deal cleanly
   if (
-    patch.topTrumpMode &&
-    patch.topTrumpMode !== state.roundTopTrumpMode &&
+    ((patch.topTrumpMode && patch.topTrumpMode !== state.roundTopTrumpMode) ||
+      (patch.trumpSelectionMode &&
+        patch.trumpSelectionMode !== state.settings.trumpSelectionMode)) &&
     state.roundNumber === 1 &&
     state.playedCards.length === 0 &&
-    state.phase === 'chooseFirstTrump'
+    (state.phase === 'chooseFirstTrump' ||
+      state.phase === 'chooseRevealStyle' ||
+      state.phase === 'revealingTrump')
   ) {
     return createNewMatch(nextSettings);
   }

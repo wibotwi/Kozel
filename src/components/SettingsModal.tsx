@@ -146,6 +146,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </View>
             <Text style={styles.helperText}>{t.settingTopTrumpNote}</Text>
 
+            <Text style={styles.label}>{t.settingTrumpSelectionMode}</Text>
+            <View style={styles.segmented}>
+              {(
+                [
+                  { key: 'openTopAlways', label: t.settingTrumpModeOpenAlways },
+                  { key: 'chooseStyle', label: t.settingTrumpModeChoose3 },
+                ] as const
+              ).map((item) => {
+                const active = settings.trumpSelectionMode === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => onUpdate({ trumpSelectionMode: item.key })}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        styles.segmentTextSmall,
+                        active && styles.segmentTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
             <Text style={styles.label}>{t.settingEven30}</Text>
             <View style={styles.segmented}>
               {even30Options.map((item) => {
