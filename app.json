@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Kozel",
+    "slug": "kozel",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.wibotwi.kozel"
+    },
+    "android": {
+      "package": "com.wibotwi.kozel",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B3B2B",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    }
+  }
+}
