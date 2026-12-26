@@ -13,29 +13,59 @@ import { RoundSummaryModal } from '../components/RoundSummaryModal';
 import { RulesModal } from '../components/RulesModal';
 import { ScoreboardBar } from '../components/ScoreboardBar';
 import { SettingsModal } from '../components/SettingsModal';
-import { chooseAiCard } from '../game/ai';
 import {
+  chooseAiCard,
+  chooseAiSuitFromHand,
+  chooseAiTrumpRevealStyle,
+} from '../game/ai';
+import {
+  advanceTrumpReveal,
   collectCompletedTrick,
   createNewMatch,
+  finalizeTrumpReveal,
+  pickBlindThreeTrump,
   playCard,
+  selectFirstTrump,
   startNextRound,
+  startTrumpReveal,
   updateSettings,
 } from '../game/engine';
-import { getLegalMoves } from '../game/rules';
-import { AiSpeed, GameSettings, GameState, Seat, TrickPlay } from '../game/types';
+import { getLegalMoves, SUITS } from '../game/rules';
+import {
+  AiSpeed,
+  GameSettings,
+  GameState,
+  Seat,
+  Suit,
+  TrickPlay,
+  TrumpRevealStyle,
+} from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE, useTableLayout } from '../theme/layout';
 
 const BOT_DELAY_MS: Record<AiSpeed, number> = {
-  fast: 360,
-  normal: 700,
-  relaxed: 1100,
+  fast: 340,
+  normal: 680,
+  relaxed: 1080,
 };
 
 const TRICK_SWEEP_MS: Record<AiSpeed, number> = {
-  fast: 950,
-  normal: 1500,
-  relaxed: 2150,
+  fast: 900,
+  normal: 1450,
+  relaxed: 2100,
+};
+
+const REVEAL_STEP_MS: Record<AiSpeed, number> = {
+  fast: 480,
+  normal: 780,
+  relaxed: 1150,
+};
+
+const SUIT_GLYPH: Record<Suit, string> = {
+  clubs: '♣',
+  spades: '♠',
+  hearts: '♥',
+  diamonds: '♦',
 };
 
 function triggerLightHaptic(): void {
@@ -51,16 +81,114 @@ export const GameTableScreen: React.FC = () => {
 
   const layout = useTableLayout();
   const t = TRANSLATIONS[state.settings.language];
+  const faceStyle = state.settings.cardFaceStyle;
+  const backStyle = state.settings.cardBackStyle;
 
   const isHumanTurn = state.phase === 'playing' && state.currentTurn === 0;
 
   const playableIds = useMemo(() => {
     if (!isHumanTurn) return new Set<string>();
-    const legal = getLegalMoves(state.hands[0], state.currentTrick, state.trumpSuit);
+    const legal = getLegalMoves(
+      state.hands[0],
+      state.currentTrick,
+      state.trumpSuit,
+      state.roundTopTrumpMode
+    );
     return new Set(legal.map((c) => c.id));
-  }, [isHumanTurn, state.hands, state.currentTrick, state.trumpSuit]);
+  }, [
+    isHumanTurn,
+    state.hands,
+    state.currentTrick,
+    state.trumpSuit,
+    state.roundTopTrumpMode,
+  ]);
 
-  // Bot turn scheduler
+  // 1. Round 1 AI ♣J trump choice
+  useEffect(() => {
+    if (state.phase !== 'chooseFirstTrump' || state.trumpChooserSeat === 0) return;
+    const timer = setTimeout(() => {
+      setState((prev) => {
+        if (prev.phase !== 'chooseFirstTrump' || prev.trumpChooserSeat === 0) {
+          return prev;
+        }
+        const suit = chooseAiSuitFromHand(
+          prev.hands[prev.trumpChooserSeat],
+          prev.roundTopTrumpMode,
+          prev.settings.aiDifficulty
+        );
+        return selectFirstTrump(prev, suit);
+      });
+    }, BOT_DELAY_MS[state.settings.aiSpeed] + 250);
+    return () => clearTimeout(timer);
+  }, [state.phase, state.trumpChooserSeat, state.settings.aiSpeed]);
+
+  // 2. Round 2+ AI picks reveal style (95% Style 1, 2.5% Style 2, 2.5% Style 3)
+  useEffect(() => {
+    if (state.phase !== 'chooseRevealStyle' || state.trumpChooserSeat === 0) return;
+    const timer = setTimeout(() => {
+      setState((prev) => {
+        if (prev.phase !== 'chooseRevealStyle' || prev.trumpChooserSeat === 0) {
+          return prev;
+        }
+        const style = chooseAiTrumpRevealStyle();
+        return startTrumpReveal(prev, style);
+      });
+    }, BOT_DELAY_MS[state.settings.aiSpeed] + 180);
+    return () => clearTimeout(timer);
+  }, [state.phase, state.trumpChooserSeat, state.settings.aiSpeed]);
+
+  // 3. Auto-step trump reveal animations (Style 1, Style 2 AI pick, Style 3 sequential dealing)
+  useEffect(() => {
+    if (state.phase !== 'revealingTrump' || !state.trumpReveal) return;
+    const reveal = state.trumpReveal;
+
+    // Style 2 waiting for human to pick suit
+    if (reveal.style === 'blindThree' && reveal.awaitingSuitChoice) {
+      if (reveal.chooserSeat === 0) return;
+      const timer = setTimeout(() => {
+        setState((prev) => {
+          if (
+            prev.phase !== 'revealingTrump' ||
+            !prev.trumpReveal ||
+            prev.trumpReveal.chooserSeat === 0
+          ) {
+            return prev;
+          }
+          const suit = chooseAiSuitFromHand(
+            prev.trumpReveal.blindHand,
+            prev.roundTopTrumpMode,
+            prev.settings.aiDifficulty
+          );
+          return pickBlindThreeTrump(prev, suit);
+        });
+      }, BOT_DELAY_MS[state.settings.aiSpeed] + 260);
+      return () => clearTimeout(timer);
+    }
+
+    // Style 1 & Style 3 stepping, redeal, or finalizing
+    const delay = reveal.needsRedeal
+      ? REVEAL_STEP_MS[state.settings.aiSpeed] + 550
+      : reveal.decidedTrump
+        ? REVEAL_STEP_MS[state.settings.aiSpeed] + 450
+        : REVEAL_STEP_MS[state.settings.aiSpeed];
+
+    const timer = setTimeout(() => {
+      setState((prev) => advanceTrumpReveal(prev));
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [
+    state.phase,
+    state.trumpReveal?.style,
+    state.trumpReveal?.revealedCards.length,
+    state.trumpReveal?.decidedTrump,
+    state.trumpReveal?.needsRedeal,
+    state.trumpReveal?.redealCount,
+    state.trumpReveal?.awaitingSuitChoice,
+    state.settings.aiSpeed,
+  ]);
+
+  // 4. Bot trick play scheduler
   useEffect(() => {
     if (state.phase !== 'playing' || state.currentTurn === 0) return;
 
@@ -73,16 +201,19 @@ export const GameTableScreen: React.FC = () => {
     }, BOT_DELAY_MS[state.settings.aiSpeed]);
 
     return () => clearTimeout(timer);
-  }, [state.phase, state.currentTurn, state.currentTrick.length, state.settings.aiSpeed]);
+  }, [
+    state.phase,
+    state.currentTurn,
+    state.currentTrick.length,
+    state.settings.aiSpeed,
+  ]);
 
-  // Auto-sweep completed tricks after a readable pause
+  // 5. Auto-sweep completed tricks
   useEffect(() => {
     if (state.phase !== 'trickComplete') return;
-
     const timer = setTimeout(() => {
       setState((prev) => collectCompletedTrick(prev));
     }, TRICK_SWEEP_MS[state.settings.aiSpeed]);
-
     return () => clearTimeout(timer);
   }, [state.phase, state.lastCompletedTrick, state.settings.aiSpeed]);
 
@@ -91,8 +222,35 @@ export const GameTableScreen: React.FC = () => {
     setState((prev) => playCard(prev, 0, cardId));
   }, []);
 
+  const handlePickFirstTrump = useCallback((suit: Suit) => {
+    triggerLightHaptic();
+    setState((prev) => selectFirstTrump(prev, suit));
+  }, []);
+
+  const handlePickRevealStyle = useCallback((style: TrumpRevealStyle) => {
+    triggerLightHaptic();
+    setState((prev) => startTrumpReveal(prev, style));
+  }, []);
+
+  const handlePickBlindTrump = useCallback((suit: Suit) => {
+    triggerLightHaptic();
+    setState((prev) => pickBlindThreeTrump(prev, suit));
+  }, []);
+
+  const handleTapRevealContinue = useCallback(() => {
+    triggerLightHaptic();
+    setState((prev) => {
+      if (prev.phase !== 'revealingTrump' || !prev.trumpReveal) return prev;
+      if (prev.trumpReveal.decidedTrump) return finalizeTrumpReveal(prev);
+      if (prev.trumpReveal.needsRedeal) return advanceTrumpReveal(prev);
+      return prev;
+    });
+  }, []);
+
   const handleSweepNow = useCallback(() => {
-    setState((prev) => (prev.phase === 'trickComplete' ? collectCompletedTrick(prev) : prev));
+    setState((prev) =>
+      prev.phase === 'trickComplete' ? collectCompletedTrick(prev) : prev
+    );
   }, []);
 
   const handleContinueAfterRound = useCallback(() => {
@@ -130,11 +288,45 @@ export const GameTableScreen: React.FC = () => {
   // Dynamic status banner text
   let statusBanner = t.yourTurn;
   let statusHighlight = isHumanTurn;
-  if (state.phase === 'trickComplete' && state.lastCompletedTrick) {
+
+  if (state.phase === 'chooseFirstTrump') {
+    statusBanner =
+      state.trumpChooserSeat === 0
+        ? t.firstTrumpYourTitle
+        : t.firstTrumpAiBanner(t.seatNames[state.trumpChooserSeat]);
+    statusHighlight = state.trumpChooserSeat === 0;
+  } else if (state.phase === 'chooseRevealStyle') {
+    statusBanner =
+      state.trumpChooserSeat === 0
+        ? t.chooseStyleYourTitle
+        : t.chooseStyleAiBanner(t.seatNames[state.trumpChooserSeat]);
+    statusHighlight = state.trumpChooserSeat === 0;
+  } else if (state.phase === 'revealingTrump' && state.trumpReveal) {
+    const rev = state.trumpReveal;
+    if (rev.needsRedeal) {
+      statusBanner = t.revealRedealBanner;
+      statusHighlight = true;
+    } else if (rev.decidedTrump) {
+      statusBanner = t.revealDecidedBanner(t.suitNames[rev.decidedTrump]);
+      statusHighlight = true;
+    } else if (rev.style === 'blindThree') {
+      statusBanner =
+        rev.chooserSeat === 0
+          ? t.revealBlindYourTitle
+          : t.revealBlindAiWait(t.seatNames[rev.chooserSeat]);
+      statusHighlight = rev.chooserSeat === 0;
+    } else {
+      statusBanner = t.revealInProgress(
+        t.seatNames[rev.chooserSeat],
+        t.revealStyleTitle[rev.style]
+      );
+      statusHighlight = false;
+    }
+  } else if (state.phase === 'trickComplete' && state.lastCompletedTrick) {
     const trick = state.lastCompletedTrick;
     const winnerName = t.seatNames[trick.winnerSeat];
     if (state.settings.catchQueenOfClubsRule && trick.caughtQueenOfClubs) {
-      statusBanner = t.queenCaughtBanner(winnerName);
+      statusBanner = t.queenCaughtBanner(winnerName, state.roundTopTrumpMode);
       statusHighlight = true;
     } else {
       statusBanner = t.trickWonBy(winnerName, trick.points);
@@ -146,7 +338,11 @@ export const GameTableScreen: React.FC = () => {
   }
 
   const renderOpponentBadge = (seat: Seat, align: 'center' | 'left' | 'right') => {
-    const isActive = state.phase === 'playing' && state.currentTurn === seat;
+    const isActive =
+      (state.phase === 'playing' && state.currentTurn === seat) ||
+      ((state.phase === 'chooseFirstTrump' ||
+        state.phase === 'chooseRevealStyle') &&
+        state.trumpChooserSeat === seat);
     const isPartner = seat === 2;
     const count = state.hands[seat].length;
     const miniCount = Math.min(count, layout.isTablet ? 8 : 6);
@@ -170,10 +366,16 @@ export const GameTableScreen: React.FC = () => {
           <View
             style={[
               styles.teamDot,
-              { backgroundColor: isPartner ? PALETTE.teamABadge : PALETTE.teamBBadge },
+              {
+                backgroundColor: isPartner
+                  ? PALETTE.teamABadge
+                  : PALETTE.teamBBadge,
+              },
             ]}
           />
-          <Text style={[styles.playerName, { fontSize: Math.round(12 * layout.scale) }]}>
+          <Text
+            style={[styles.playerName, { fontSize: Math.round(12 * layout.scale) }]}
+          >
             {t.seatNames[seat]}
           </Text>
           <View style={styles.countChip}>
@@ -193,6 +395,7 @@ export const GameTableScreen: React.FC = () => {
                 key={idx}
                 width={layout.miniCardWidth}
                 height={layout.miniCardHeight}
+                backStyle={backStyle}
                 style={
                   horizontalCards
                     ? idx > 0
@@ -219,7 +422,9 @@ export const GameTableScreen: React.FC = () => {
         <PlayingCard
           card={play.card}
           trumpSuit={state.trumpSuit}
+          topTrumpMode={state.roundTopTrumpMode}
           language={state.settings.language}
+          faceStyle={faceStyle}
           width={layout.trickCardWidth}
           height={layout.trickCardHeight}
           highlighted={isWinner}
@@ -228,10 +433,209 @@ export const GameTableScreen: React.FC = () => {
     );
   };
 
+  const renderSuitPicker = (
+    title: string,
+    description: string,
+    onPick: (suit: Suit) => void
+  ) => (
+    <View style={styles.promptPanel}>
+      <Text style={styles.promptTitle}>{title}</Text>
+      <Text style={styles.promptDesc}>{description}</Text>
+      <View style={styles.suitGrid}>
+        {SUITS.map((suit) => {
+          const isRed = suit === 'hearts' || suit === 'diamonds';
+          return (
+            <Pressable
+              key={suit}
+              onPress={() => onPick(suit)}
+              style={({ pressed }) => [
+                styles.suitBtn,
+                pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.suitBtnGlyph,
+                  { color: isRed ? '#FF6B73' : PALETTE.textPrimary },
+                ]}
+              >
+                {SUIT_GLYPH[suit]}
+              </Text>
+              <Text style={styles.suitBtnLabel}>{t.suitNames[suit]}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+
+  const renderCenterArena = () => {
+    // Phase: Round 1 ♣J human suit choice
+    if (state.phase === 'chooseFirstTrump' && state.trumpChooserSeat === 0) {
+      return renderSuitPicker(
+        t.firstTrumpYourTitle,
+        t.firstTrumpYourDesc,
+        handlePickFirstTrump
+      );
+    }
+
+    // Phase: Round 2+ human picks one of the 3 reveal styles
+    if (state.phase === 'chooseRevealStyle' && state.trumpChooserSeat === 0) {
+      const stylesList: TrumpRevealStyle[] = [
+        'openTop',
+        'blindThree',
+        'fourTableCards',
+      ];
+      return (
+        <View style={styles.promptPanel}>
+          <Text style={styles.promptTitle}>{t.chooseStyleYourTitle}</Text>
+          <Text style={styles.promptDesc}>{t.chooseStyleYourDesc}</Text>
+          <View style={styles.styleButtons}>
+            {stylesList.map((styleKey) => (
+              <Pressable
+                key={styleKey}
+                onPress={() => handlePickRevealStyle(styleKey)}
+                style={({ pressed }) => [
+                  styles.styleChoiceBtn,
+                  pressed && { opacity: 0.86 },
+                ]}
+              >
+                <Text style={styles.styleChoiceTitle}>
+                  {t.revealStyleTitle[styleKey]}
+                </Text>
+                <Text style={styles.styleChoiceDesc}>
+                  {t.revealStyleDesc[styleKey]}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      );
+    }
+
+    // Phase: Revealing Trump
+    if (state.phase === 'revealingTrump' && state.trumpReveal) {
+      const rev = state.trumpReveal;
+
+      // Style 2: Human chooses trump from their 3 blind cards
+      if (rev.style === 'blindThree' && rev.awaitingSuitChoice && rev.chooserSeat === 0) {
+        return renderSuitPicker(
+          t.revealBlindYourTitle,
+          t.revealBlindYourDesc,
+          handlePickBlindTrump
+        );
+      }
+
+      // Style 1: Open top card(s) (1..3 cards side by side)
+      if (rev.style === 'openTop') {
+        return (
+          <Pressable onPress={handleTapRevealContinue} style={styles.revealStage}>
+            <View style={styles.revealCardsRow}>
+              {rev.revealedCards.map((entry, idx) => (
+                <PlayingCard
+                  key={`${entry.card.id}_${idx}`}
+                  card={entry.card}
+                  trumpSuit={rev.decidedTrump ?? 'clubs'}
+                  topTrumpMode={state.roundTopTrumpMode}
+                  language={state.settings.language}
+                  faceStyle={faceStyle}
+                  width={layout.trickCardWidth}
+                  height={layout.trickCardHeight}
+                  highlighted={
+                    rev.decidedTrump !== null &&
+                    idx === rev.revealedCards.length - 1
+                  }
+                  hideTrumpBadges={!rev.decidedTrump}
+                />
+              ))}
+            </View>
+            {(rev.decidedTrump || rev.needsRedeal) && (
+              <View style={styles.revealActionPill}>
+                <Text style={styles.revealActionText}>
+                  {rev.needsRedeal ? t.redealNowBtn : t.startRoundBtn}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+        );
+      }
+
+      // Style 3: 4 sequential table cards in their directional seat slots
+      if (rev.style === 'fourTableCards') {
+        const revBySeat: Partial<Record<Seat, (typeof rev.revealedCards)[number]>> = {};
+        for (const entry of rev.revealedCards) {
+          revBySeat[entry.seat] = entry;
+        }
+        const renderRevSlot = (seat: Seat, offset: object) => {
+          const entry = revBySeat[seat];
+          if (!entry) return null;
+          const matchesTrump =
+            rev.decidedTrump !== null &&
+            entry.card.suit === rev.decidedTrump &&
+            entry.card.rank !== 'J' &&
+            entry.card.rank !== 'Q';
+          return (
+            <View style={[styles.trickCardWrap, offset]}>
+              <PlayingCard
+                card={entry.card}
+                trumpSuit={rev.decidedTrump ?? 'clubs'}
+                topTrumpMode={state.roundTopTrumpMode}
+                language={state.settings.language}
+                faceStyle={faceStyle}
+                width={layout.trickCardWidth}
+                height={layout.trickCardHeight}
+                highlighted={matchesTrump}
+                hideTrumpBadges={!rev.decidedTrump}
+              />
+            </View>
+          );
+        };
+
+        return (
+          <Pressable
+            onPress={handleTapRevealContinue}
+            style={[
+              styles.trickArena,
+              { width: trickBoxWidth, height: trickBoxHeight },
+            ]}
+          >
+            <View style={styles.trickRing} />
+            {renderRevSlot(2, { transform: [{ translateY: -offsetY }] })}
+            {renderRevSlot(1, { transform: [{ translateX: -offsetX }] })}
+            {renderRevSlot(3, { transform: [{ translateX: offsetX }] })}
+            {renderRevSlot(0, { transform: [{ translateY: offsetY }] })}
+          </Pressable>
+        );
+      }
+    }
+
+    // Default: Trick play arena
+    return (
+      <Pressable
+        onPress={handleSweepNow}
+        style={[
+          styles.trickArena,
+          { width: trickBoxWidth, height: trickBoxHeight },
+        ]}
+      >
+        <View style={styles.trickRing} />
+        {renderTrickSlot(2, { transform: [{ translateY: -offsetY }] })}
+        {renderTrickSlot(1, { transform: [{ translateX: -offsetX }] })}
+        {renderTrickSlot(3, { transform: [{ translateX: offsetX }] })}
+        {renderTrickSlot(0, { transform: [{ translateY: offsetY }] })}
+      </Pressable>
+    );
+  };
+
   const trickBoxWidth = Math.round(layout.trickCardWidth * 2.55);
   const trickBoxHeight = Math.round(layout.trickCardHeight * 1.95);
   const offsetX = Math.round(layout.trickCardWidth * 0.68);
   const offsetY = Math.round(layout.trickCardHeight * 0.36);
+
+  const hideHandTrumpBadges =
+    state.phase === 'chooseFirstTrump' ||
+    state.phase === 'chooseRevealStyle' ||
+    (state.phase === 'revealingTrump' && !state.trumpReveal?.decidedTrump);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
@@ -247,33 +651,15 @@ export const GameTableScreen: React.FC = () => {
       {/* Felt Table Surface */}
       <View style={[styles.tableOuter, { maxWidth: layout.tableMaxWidth }]}>
         <View style={styles.tableFelt}>
-          {/* Decorative inner felt ring */}
           <View pointerEvents="none" style={styles.feltInnerBorder} />
 
           {/* North Seat (Partner) */}
           <View style={styles.northRow}>{renderOpponentBadge(2, 'center')}</View>
 
-          {/* Middle Section: West + Center Trick Arena + East */}
+          {/* Middle Section: West + Center Arena + East */}
           <View style={styles.middleRow}>
             <View style={styles.sideSeat}>{renderOpponentBadge(1, 'left')}</View>
-
-            <Pressable
-              onPress={handleSweepNow}
-              style={[
-                styles.trickArena,
-                {
-                  width: trickBoxWidth,
-                  height: trickBoxHeight,
-                },
-              ]}
-            >
-              <View style={styles.trickRing} />
-              {renderTrickSlot(2, { transform: [{ translateY: -offsetY }] })}
-              {renderTrickSlot(1, { transform: [{ translateX: -offsetX }] })}
-              {renderTrickSlot(3, { transform: [{ translateX: offsetX }] })}
-              {renderTrickSlot(0, { transform: [{ translateY: offsetY }] })}
-            </Pressable>
-
+            <View style={styles.centerSlot}>{renderCenterArena()}</View>
             <View style={styles.sideSeat}>{renderOpponentBadge(3, 'right')}</View>
           </View>
 
@@ -324,12 +710,15 @@ export const GameTableScreen: React.FC = () => {
                 <PlayingCard
                   card={card}
                   trumpSuit={state.trumpSuit}
+                  topTrumpMode={state.roundTopTrumpMode}
                   language={state.settings.language}
+                  faceStyle={faceStyle}
                   width={layout.handCardWidth}
                   height={layout.handCardHeight}
                   playable={playable}
                   dimmed={dimmed}
                   showPointHint
+                  hideTrumpBadges={hideHandTrumpBadges}
                   onPress={() => handlePlayHumanCard(card.id)}
                 />
               </View>
@@ -343,6 +732,9 @@ export const GameTableScreen: React.FC = () => {
         visible={rulesVisible}
         language={state.settings.language}
         trumpSuit={state.trumpSuit}
+        topTrumpMode={state.roundTopTrumpMode}
+        even30Rule={state.settings.even30Rule}
+        faceStyle={faceStyle}
         onClose={() => setRulesVisible(false)}
       />
 
@@ -406,8 +798,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sideSeat: {
-    minWidth: 74,
+    minWidth: 68,
     zIndex: 2,
+  },
+  centerSlot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    zIndex: 4,
   },
   seatContainer: {
     alignItems: 'center',
@@ -481,6 +880,109 @@ const styles = StyleSheet.create({
   trickCardWrap: {
     position: 'absolute',
   },
+  promptPanel: {
+    width: '100%',
+    maxWidth: 330,
+    backgroundColor: 'rgba(6, 26, 19, 0.92)',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: 'rgba(229, 185, 78, 0.48)',
+    padding: 12,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    elevation: 10,
+  },
+  promptTitle: {
+    color: PALETTE.goldSoft,
+    fontSize: 14.5,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  promptDesc: {
+    color: PALETTE.textSecondary,
+    fontSize: 11.5,
+    textAlign: 'center',
+    marginTop: 4,
+    marginBottom: 10,
+    lineHeight: 16,
+  },
+  suitGrid: {
+    width: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    justifyContent: 'center',
+  },
+  suitBtn: {
+    width: '47%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(229, 185, 78, 0.35)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+  },
+  suitBtnGlyph: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  suitBtnLabel: {
+    color: PALETTE.textPrimary,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  styleButtons: {
+    width: '100%',
+    gap: 7,
+  },
+  styleChoiceBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(229, 185, 78, 0.35)',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+  },
+  styleChoiceTitle: {
+    color: PALETTE.goldSoft,
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  styleChoiceDesc: {
+    color: PALETTE.textSecondary,
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 14,
+  },
+  revealStage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  revealCardsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  revealActionPill: {
+    backgroundColor: PALETTE.gold,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  revealActionText: {
+    color: '#1A1204',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
   bannerWrap: {
     alignItems: 'center',
     marginTop: 2,
@@ -513,6 +1015,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'flex-end',
+    minHeight: 118,
   },
   handRow: {
     flexDirection: 'row',

@@ -1,8 +1,17 @@
-import { Language, Rank, Seat, Suit } from '../game/types';
+import {
+  AiDifficulty,
+  CardBackStyle,
+  CardFaceStyle,
+  Language,
+  Rank,
+  Seat,
+  Suit,
+  TopTrumpMode,
+  TrumpRevealStyle,
+} from '../game/types';
 
 export interface Translations {
   appTitle: string;
-  subtitle: string;
   teamYou: string;
   teamOpponents: string;
   seatNames: Record<Seat, string>;
@@ -11,12 +20,13 @@ export interface Translations {
   points: string;
   tricks: string;
   trump: string;
-  kocherga: string;
+  topTrumpName: Record<TopTrumpMode, string>;
+  topTrumpBadge: Record<TopTrumpMode, string>;
   eggsBadge: string;
   yourTurn: string;
   waitingFor: (name: string) => string;
   trickWonBy: (name: string, pts: number) => string;
-  queenCaughtBanner: (catcher: string) => string;
+  queenCaughtBanner: (catcher: string, topMode: TopTrumpMode) => string;
   rules: string;
   settings: string;
   newMatch: string;
@@ -32,26 +42,67 @@ export interface Translations {
   reasonUnder30: string;
   reasonShutout: string;
   reasonEggs: string;
-  reasonQueenCaught: string;
+  reasonQueenCaught: (topMode: TopTrumpMode) => string;
   penaltyAdded: (teamName: string, amount: number) => string;
   eggsCarriedText: (bonus: number) => string;
+
+  // Trump selection & 3 reveal styles
+  firstTrumpYourTitle: string;
+  firstTrumpYourDesc: string;
+  firstTrumpAiBanner: (name: string) => string;
+  chooseStyleYourTitle: string;
+  chooseStyleYourDesc: string;
+  chooseStyleAiBanner: (name: string) => string;
+  revealStyleTitle: Record<TrumpRevealStyle, string>;
+  revealStyleDesc: Record<TrumpRevealStyle, string>;
+  revealInProgress: (name: string, styleName: string) => string;
+  revealRedealBanner: string;
+  revealBlindYourTitle: string;
+  revealBlindYourDesc: string;
+  revealBlindAiWait: (name: string) => string;
+  revealDecidedBanner: (suitName: string) => string;
+  startRoundBtn: string;
+  redealNowBtn: string;
+
+  // Settings
   settingsTitle: string;
-  settingLanguage: string;
+  settingsSectionAppearance: string;
+  settingsSectionRules: string;
+  settingsSectionGameplay: string;
+  settingCardFace: string;
+  settingCardBack: string;
+  cardFaceLabels: Record<CardFaceStyle, string>;
+  cardBackLabels: Record<CardBackStyle, string>;
+  settingTopTrump: string;
+  settingTopTrumpSeven: string;
+  settingTopTrumpSix: string;
+  settingTopTrumpNote: string;
+  settingEven30: string;
+  settingEven30Penalty4: string;
+  settingEven30Penalty2: string;
   settingQueenCatch: string;
-  settingQueenCatchDesc: string;
+  settingQueenCatchDesc: (topMode: TopTrumpMode) => string;
+  settingAiDifficulty: string;
+  aiDifficultyLabels: Record<AiDifficulty, string>;
   settingAiSpeed: string;
   speedFast: string;
   speedNormal: string;
   speedRelaxed: string;
+  settingLanguage: string;
+
+  // Rules Modal
   rulesTitle: string;
   rulesOverviewTitle: string;
   rulesOverviewBody: string;
-  rulesTrumpsTitle: string;
-  rulesTrumpsNote: string;
+  rulesTrumpSelectionTitle: string;
+  rulesTrumpSelectionBullets: string[];
+  rulesTrumpsTitle: (count: number) => string;
+  rulesTrumpsNote: (topMode: TopTrumpMode) => string;
   rulesPointsTitle: string;
   rulesPointsBody: string;
   rulesScoringTitle: string;
-  rulesScoringBullets: string[];
+  rulesScoringBullets: (topMode: TopTrumpMode, even30Is4: boolean) => string[];
+
   suitNames: Record<Suit, string>;
   rankShort: Record<Rank, string>;
   cardsLeft: (n: number) => string;
@@ -60,7 +111,6 @@ export interface Translations {
 export const TRANSLATIONS: Record<Language, Translations> = {
   ru: {
     appTitle: 'Козёл',
-    subtitle: 'Классический 2×2 · ♣7 Кочерга',
     teamYou: 'Ваша пара',
     teamOpponents: 'Соперники',
     seatNames: {
@@ -74,12 +124,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     points: 'Очки',
     tricks: 'Взятки',
     trump: 'Козырь',
-    kocherga: 'Кочерга',
+    topTrumpName: {
+      seven: 'Кочерга',
+      six: 'Шаха',
+    },
+    topTrumpBadge: {
+      seven: '♣7★',
+      six: '♣6★',
+    },
     eggsBadge: 'Яйца',
     yourTurn: 'Ваш ход',
     waitingFor: (name) => `Ходит ${name}…`,
     trickWonBy: (name, pts) => `Взятка: ${name} (+${pts})`,
-    queenCaughtBanner: (catcher) => `♣7 Кочерга поймала ♣Д! (${catcher})`,
+    queenCaughtBanner: (catcher, mode) =>
+      `${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} поймала ♣Д! (${catcher})`,
     rules: 'Правила',
     settings: 'Настройки',
     newMatch: 'Новая партия',
@@ -95,35 +153,106 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     reasonUnder30: 'Меньше 30 очков (×2)',
     reasonShutout: 'Всухую — 0 взяток!',
     reasonEggs: 'Ничья 60 : 60 — «Яйца»!',
-    reasonQueenCaught: '♣7 Кочерга поймала ♣Д соперника!',
+    reasonQueenCaught: (mode) =>
+      `${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} поймала ♣Д соперника!`,
     penaltyAdded: (teamName, amount) => `${teamName}: +${amount} штр.`,
-    eggsCarriedText: (bonus) => `На следующий кон перенесено +${bonus} штр. («Яйца»)`,
-    settingsTitle: 'Настройки игры',
-    settingLanguage: 'Язык / Language',
-    settingQueenCatch: 'Поимка ♣Д «Кочергой» (♣7)',
-    settingQueenCatchDesc: 'Если ♣7 бьёт ♣Д соперника в одной взятке, кон сразу заканчивается (+4 штр.)',
+    eggsCarriedText: (bonus) =>
+      `На следующий кон перенесено +${bonus} штр. («Яйца»)`,
+
+    firstTrumpYourTitle: 'У вас ♣Валет — выберите козырь!',
+    firstTrumpYourDesc:
+      'В первом кону игрок с трефовым валетом назначает козырную масть и делает первый ход.',
+    firstTrumpAiBanner: (name) => `${name} держит ♣Валет и выбирает козырь…`,
+    chooseStyleYourTitle: 'Ваш черёд выбирать козырь',
+    chooseStyleYourDesc: 'Выберите способ определения козырной масти для этого кона:',
+    chooseStyleAiBanner: (name) => `${name} выбирает способ вскрытия козыря…`,
+    revealStyleTitle: {
+      openTop: '1. Открыть верхнюю карту',
+      blindThree: '2. 3 карты втёмную',
+      fourTableCards: '3. 4 открытые карты на стол',
+    },
+    revealStyleDesc: {
+      openTop: 'Открываем карту сверху: если не В/Д — это козырь; иначе ещё одна (3 В/Д = пересдача).',
+      blindThree: 'Берёте 3 карты и сами объявляете любую козырную масть.',
+      fourTableCards: 'По очереди 1 открытая + 7 карт каждому игроку; 4 карты на столе решают козырь.',
+    },
+    revealInProgress: (name, styleName) => `${name}: ${styleName}`,
+    revealRedealBanner: 'Три Валета/Дамы подряд — пересдача!',
+    revealBlindYourTitle: 'Ваши 3 карты — выберите козырь',
+    revealBlindYourDesc: 'Оцените первые 3 карты и объявите козырную масть.',
+    revealBlindAiWait: (name) => `${name} смотрит 3 карты и выбирает козырь…`,
+    revealDecidedBanner: (suitName) => `Козырь кона: ${suitName}`,
+    startRoundBtn: 'Начать кон',
+    redealNowBtn: 'Пересдать',
+
+    settingsTitle: 'Настройки',
+    settingsSectionAppearance: 'Внешний вид карт',
+    settingsSectionRules: 'Правила игры',
+    settingsSectionGameplay: 'ИИ и интерфейс',
+    settingCardFace: 'Стиль карт',
+    settingCardBack: 'Рубашка карт',
+    cardFaceLabels: {
+      classic: 'Классика',
+      russian: 'Атласная',
+      minimal: 'Яркая',
+    },
+    cardBackLabels: {
+      crimson: 'Бордо',
+      navy: 'Синяя',
+      emerald: 'Изумруд',
+      obsidian: 'Ночь',
+    },
+    settingTopTrump: 'Старший козырь',
+    settingTopTrumpSeven: '♣7 Кочерга',
+    settingTopTrumpSix: '♣6 Шаха',
+    settingTopTrumpNote: 'Применяется с нового кона или новой партии.',
+    settingEven30: 'При счёте ровно 30 / 90',
+    settingEven30Penalty4: '30 = +4 штр. (строго >30)',
+    settingEven30Penalty2: '30 = +2 штр. (30 спасает)',
+    settingQueenCatch: 'Поимка ♣Д старшим козырем',
+    settingQueenCatchDesc: (mode) =>
+      `Если ${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} бьёт ♣Д соперника в одной взятке, кон сразу заканчивается (+4 штр.)`,
+    settingAiDifficulty: 'Сложность ИИ',
+    aiDifficultyLabels: {
+      easy: 'Лёгкий',
+      medium: 'Средний',
+      hard: 'Сложный',
+    },
     settingAiSpeed: 'Скорость ботов',
     speedFast: 'Быстро',
     speedNormal: 'Обычно',
     speedRelaxed: 'Спокойно',
+    settingLanguage: 'Язык / Language',
+
     rulesTitle: 'Правила игры «Козёл»',
     rulesOverviewTitle: 'Основы (4 игрока, 2 на 2)',
     rulesOverviewBody:
-      'Играют колодой из 32 карт (от 7 до Туза) по 8 карт каждому. Вы и Напарник (сверху) играете против пары слева и справа. Нужно ходить в масть захода; если масти нет — можно бить козырем или скинуть любую карту.',
-    rulesTrumpsTitle: '14 козырей (от старшего к младшему)',
-    rulesTrumpsNote:
-      'Все Дамы, все Валеты и ♣7 всегда считаются козырями, а не картами своей масти.',
+      'Играют колодой из 32 карт по 8 карт каждому. Вы и Напарник (сверху) играете против пары слева и справа. Нужно ходить в масть захода; если масти нет — можно бить козырем или скинуть любую карту.',
+    rulesTrumpSelectionTitle: 'Выбор козыря',
+    rulesTrumpSelectionBullets: [
+      '1-й кон: игрок с ♣Валетом выбирает козырную масть и ходит первым.',
+      'Далее право выбора переходит по часовой стрелке, и игрок выбирает 1 из 3 способов:',
+      '① Открыть верхнюю карту (если В/Д — тянем ещё; 3 В/Д подряд = пересдача).',
+      '② 3 карты втёмную — игрок смотрит 3 карты и сам назначает козырь.',
+      '③ 4 карты на стол — по очереди 1 открытая + 7 карт каждому игроку; 4 открытые карты определяют козырь.',
+    ],
+    rulesTrumpsTitle: (count) => `Козыри кона (${count} шт., от старшего к младшему)`,
+    rulesTrumpsNote: (mode) =>
+      `Все Дамы, все Валеты и ${mode === 'six' ? '♣6 (Шаха)' : '♣7 (Кочерга)'} всегда козыри, независимо от выбранной масти.`,
     rulesPointsTitle: 'Стоимость карт (всего 120 очков)',
-    rulesPointsBody: 'Туз — 11 · Десятка — 10 · Король — 4 · Дама — 3 · Валет — 2 · 9, 8, 7 — 0',
+    rulesPointsBody:
+      'Туз — 11 · Десятка — 10 · Король — 4 · Дама — 3 · Валет — 2 · 9, 8, 7, 6 — 0',
     rulesScoringTitle: 'Штрафные очки (партия до 12)',
-    rulesScoringBullets: [
-      '31–59 очков у проигравших: +2 штрафных очка',
-      '1–30 очков у проигравших: +4 штрафных очка',
+    rulesScoringBullets: (mode, even30Is4) => [
+      even30Is4
+        ? '31–59 очков у проигравших: +2 штр.; 1–30 очков (включая ровно 30): +4 штр.'
+        : '30–59 очков у проигравших (ровно 30 спасает): +2 штр.; 1–29 очков: +4 штр.',
       '0 взяток («всухую»): +6 штрафных очков',
-      '60 : 60 («Яйца»): никто не получает штраф, +2 переносится на следующий кон',
-      '♣7 («Кочерга») поймала ♣Д соперника: сразу +4 штрафных очка',
+      '60 : 60 («Яйца»): 0 сейчас, +2 переносится на следующий кон',
+      `${mode === 'six' ? '♣6 (Шаха)' : '♣7 (Кочерга)'} поймала ♣Д соперника: сразу +4 штр.`,
       'Пара, набравшая 12 штрафных очков, становится «Козлом» и проигрывает.',
     ],
+
     suitNames: {
       clubs: 'Трефы ♣',
       spades: 'Пики ♠',
@@ -131,6 +260,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       diamonds: 'Бубны ♦',
     },
     rankShort: {
+      '6': '6',
       '7': '7',
       '8': '8',
       '9': '9',
@@ -144,7 +274,6 @@ export const TRANSLATIONS: Record<Language, Translations> = {
   },
   en: {
     appTitle: 'Kozel',
-    subtitle: 'Classic 2v2 · ♣7 Kocherga',
     teamYou: 'Your Team',
     teamOpponents: 'Opponents',
     seatNames: {
@@ -158,12 +287,20 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     points: 'Points',
     tricks: 'Tricks',
     trump: 'Trump',
-    kocherga: 'Kocherga',
+    topTrumpName: {
+      seven: 'Kocherga',
+      six: 'Shakha',
+    },
+    topTrumpBadge: {
+      seven: '♣7★',
+      six: '♣6★',
+    },
     eggsBadge: 'Eggs',
     yourTurn: 'Your turn',
     waitingFor: (name) => `${name}'s turn…`,
     trickWonBy: (name, pts) => `Trick: ${name} (+${pts})`,
-    queenCaughtBanner: (catcher) => `♣7 caught ♣Q! (${catcher})`,
+    queenCaughtBanner: (catcher, mode) =>
+      `${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} caught ♣Q! (${catcher})`,
     rules: 'Rules',
     settings: 'Settings',
     newMatch: 'New Match',
@@ -176,38 +313,107 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     matchOverWinDesc: 'Opponents reached 12 penalty points and lost the match.',
     matchOverLoseDesc: 'Your team reached 12 penalty points. Ready for a rematch?',
     reasonNormal: 'Standard loss (< 60 pts)',
-    reasonUnder30: '30 points or less (×2)',
+    reasonUnder30: 'Under 30 threshold (×2)',
     reasonShutout: 'Shutout — 0 tricks!',
     reasonEggs: '60 : 60 Tie — Eggs!',
-    reasonQueenCaught: '♣7 Kocherga caught opposing ♣Q!',
+    reasonQueenCaught: (mode) =>
+      `${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} caught opposing ♣Q!`,
     penaltyAdded: (teamName, amount) => `${teamName}: +${amount} pen.`,
-    eggsCarriedText: (bonus) => `+${bonus} Eggs bonus carries over to the next round`,
-    settingsTitle: 'Game Settings',
-    settingLanguage: 'Language / Язык',
-    settingQueenCatch: '♣7 catches ♣Q rule',
-    settingQueenCatchDesc: 'If ♣7 beats an opposing ♣Q in the same trick, the round ends immediately (+4 penalty)',
+    eggsCarriedText: (bonus) => `+${bonus} Eggs bonus carries over to next round`,
+
+    firstTrumpYourTitle: 'You hold ♣Jack — Choose Trump!',
+    firstTrumpYourDesc:
+      'In Round 1, the player holding the Jack of Clubs chooses the trump suit and leads.',
+    firstTrumpAiBanner: (name) => `${name} holds ♣Jack and is choosing trump…`,
+    chooseStyleYourTitle: 'Choose Trump Reveal Method',
+    chooseStyleYourDesc: 'Pick how to determine the trump suit for this round:',
+    chooseStyleAiBanner: (name) => `${name} is choosing a trump reveal style…`,
+    revealStyleTitle: {
+      openTop: '1. Open Top Card',
+      blindThree: '2. Deal 3 Cards Blind',
+      fourTableCards: '3. Four Table Cards',
+    },
+    revealStyleDesc: {
+      openTop: 'Flip top card: if not J/Q, its suit is trump; else flip another (3× J/Q = redeal).',
+      blindThree: 'Receive 3 cards first, then pick any trump suit yourself.',
+      fourTableCards: 'Deal 1 open + 7 cards per player clockwise; those 4 open cards decide trump.',
+    },
+    revealInProgress: (name, styleName) => `${name}: ${styleName}`,
+    revealRedealBanner: '3 Queens/Jacks in a row — Redealing!',
+    revealBlindYourTitle: 'Your 3 Blind Cards — Pick Trump',
+    revealBlindYourDesc: 'Inspect your first 3 cards and declare the trump suit.',
+    revealBlindAiWait: (name) => `${name} is checking 3 blind cards…`,
+    revealDecidedBanner: (suitName) => `Round Trump: ${suitName}`,
+    startRoundBtn: 'Start Round',
+    redealNowBtn: 'Redeal',
+
+    settingsTitle: 'Settings',
+    settingsSectionAppearance: 'Card Appearance',
+    settingsSectionRules: 'Game Rules',
+    settingsSectionGameplay: 'AI & Interface',
+    settingCardFace: 'Card Style',
+    settingCardBack: 'Card Background',
+    cardFaceLabels: {
+      classic: 'Classic',
+      russian: 'Atlas',
+      minimal: 'Modern',
+    },
+    cardBackLabels: {
+      crimson: 'Crimson',
+      navy: 'Navy',
+      emerald: 'Emerald',
+      obsidian: 'Noir',
+    },
+    settingTopTrump: 'Highest Trump',
+    settingTopTrumpSeven: '♣7 Kocherga',
+    settingTopTrumpSix: '♣6 Shakha',
+    settingTopTrumpNote: 'Applies on the next deal or new match.',
+    settingEven30: 'Exact 30 / 90 Split',
+    settingEven30Penalty4: '30 = +4 pen. (strict >30)',
+    settingEven30Penalty2: '30 = +2 pen. (30 is safe)',
+    settingQueenCatch: 'Top trump catches ♣Q',
+    settingQueenCatchDesc: (mode) =>
+      `If ${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} beats opposing ♣Q in one trick, round ends immediately (+4 pen.)`,
+    settingAiDifficulty: 'AI Difficulty',
+    aiDifficultyLabels: {
+      easy: 'Easy',
+      medium: 'Medium',
+      hard: 'Hard',
+    },
     settingAiSpeed: 'Bot Speed',
     speedFast: 'Fast',
     speedNormal: 'Normal',
     speedRelaxed: 'Relaxed',
+    settingLanguage: 'Language / Язык',
+
     rulesTitle: 'How to Play Kozel',
     rulesOverviewTitle: 'Basics (4 Players, 2 vs 2)',
     rulesOverviewBody:
-      'Played with a 32-card deck (7 to Ace), 8 cards each. You and your Partner (top) play against West & East. You must follow the led suit if able; otherwise trump or discard any card.',
-    rulesTrumpsTitle: '14 Trumps (Highest to Lowest)',
-    rulesTrumpsNote:
-      'All Queens, all Jacks, and ♣7 always count as trumps — never as their printed plain suit.',
+      'Played with a 32-card deck, 8 cards each. You and your Partner (top) play against West & East. Follow the led suit if able; otherwise trump or discard.',
+    rulesTrumpSelectionTitle: 'Choosing Trump Each Round',
+    rulesTrumpSelectionBullets: [
+      'Round 1: Whoever holds ♣Jack chooses the first trump suit and leads.',
+      'Each next round, the trump chooser rotates clockwise and picks 1 of 3 methods:',
+      '① Open top card (if J/Q, flip next; 3 J/Q in a row triggers a redeal).',
+      '② Deal 3 cards blind and declare your chosen trump suit.',
+      '③ Open 1 card + deal 7 to each player in turn; the 4 open table cards decide trump.',
+    ],
+    rulesTrumpsTitle: (count) => `Round Trumps (${count} cards, Highest to Lowest)`,
+    rulesTrumpsNote: (mode) =>
+      `All Queens, all Jacks, and ${mode === 'six' ? '♣6 (Shakha)' : '♣7 (Kocherga)'} are always permanent trumps.`,
     rulesPointsTitle: 'Card Values (120 Total Points)',
-    rulesPointsBody: 'Ace 11 · Ten 10 · King 4 · Queen 3 · Jack 2 · 9, 8, 7 = 0',
+    rulesPointsBody: 'Ace 11 · Ten 10 · King 4 · Queen 3 · Jack 2 · 9, 8, 7, 6 = 0',
     rulesScoringTitle: 'Penalty Points (Match to 12)',
-    rulesScoringBullets: [
-      'Loser scores 31–59 pts: +2 penalty points',
-      'Loser scores 1–30 pts: +4 penalty points',
+    rulesScoringBullets: (mode, even30Is4) => [
+      even30Is4
+        ? 'Loser scores 31–59 pts: +2 pen.; 1–30 pts (including exact 30): +4 pen.'
+        : 'Loser scores 30–59 pts (exact 30 is safe): +2 pen.; 1–29 pts: +4 pen.',
       'Loser takes 0 tricks (shutout): +6 penalty points',
       '60 : 60 tie (Eggs): 0 now, +2 carries over to the next round loser',
-      '♣7 (Kocherga) catches opposing ♣Q: immediate +4 penalty points',
+      `${mode === 'six' ? '♣6 (Shakha)' : '♣7 (Kocherga)'} catches opposing ♣Q: immediate +4 pen.`,
       'First team to reach 12 penalty points becomes the Kozel (loses).',
     ],
+
     suitNames: {
       clubs: 'Clubs ♣',
       spades: 'Spades ♠',
@@ -215,6 +421,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       diamonds: 'Diamonds ♦',
     },
     rankShort: {
+      '6': '6',
       '7': '7',
       '8': '8',
       '9': '9',

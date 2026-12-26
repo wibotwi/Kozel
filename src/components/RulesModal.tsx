@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { getOrderedTrumpCards } from '../game/rules';
-import { Language, Suit } from '../game/types';
+import { CardFaceStyle, Even30Rule, Language, Suit, TopTrumpMode } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE } from '../theme/layout';
 import { PlayingCard } from './PlayingCard';
@@ -17,6 +17,9 @@ interface RulesModalProps {
   visible: boolean;
   language: Language;
   trumpSuit: Suit;
+  topTrumpMode: TopTrumpMode;
+  even30Rule: Even30Rule;
+  faceStyle: CardFaceStyle;
   onClose: () => void;
 }
 
@@ -24,10 +27,17 @@ export const RulesModal: React.FC<RulesModalProps> = ({
   visible,
   language,
   trumpSuit,
+  topTrumpMode,
+  even30Rule,
+  faceStyle,
   onClose,
 }) => {
   const t = TRANSLATIONS[language];
-  const trumps = getOrderedTrumpCards(trumpSuit);
+  const trumps = getOrderedTrumpCards(trumpSuit, topTrumpMode);
+  const scoringBullets = t.rulesScoringBullets(
+    topTrumpMode,
+    even30Rule === 'penalty4'
+  );
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -44,8 +54,17 @@ export const RulesModal: React.FC<RulesModalProps> = ({
             <Text style={styles.sectionTitle}>{t.rulesOverviewTitle}</Text>
             <Text style={styles.paragraph}>{t.rulesOverviewBody}</Text>
 
-            <Text style={styles.sectionTitle}>{t.rulesTrumpsTitle}</Text>
-            <Text style={styles.note}>{t.rulesTrumpsNote}</Text>
+            <Text style={styles.sectionTitle}>{t.rulesTrumpSelectionTitle}</Text>
+            <View style={styles.bullets}>
+              {t.rulesTrumpSelectionBullets.map((line, i) => (
+                <Text key={i} style={styles.bulletLine}>
+                  {line}
+                </Text>
+              ))}
+            </View>
+
+            <Text style={styles.sectionTitle}>{t.rulesTrumpsTitle(trumps.length)}</Text>
+            <Text style={styles.note}>{t.rulesTrumpsNote(topTrumpMode)}</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -57,7 +76,9 @@ export const RulesModal: React.FC<RulesModalProps> = ({
                   <PlayingCard
                     card={card}
                     trumpSuit={trumpSuit}
+                    topTrumpMode={topTrumpMode}
                     language={language}
+                    faceStyle={faceStyle}
                     width={52}
                     height={74}
                   />
@@ -72,7 +93,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
 
             <Text style={styles.sectionTitle}>{t.rulesScoringTitle}</Text>
             <View style={styles.bullets}>
-              {t.rulesScoringBullets.map((line, i) => (
+              {scoringBullets.map((line, i) => (
                 <Text key={i} style={styles.bulletLine}>
                   • {line}
                 </Text>

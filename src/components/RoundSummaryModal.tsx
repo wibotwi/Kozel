@@ -27,7 +27,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
     under30: t.reasonUnder30,
     shutout: t.reasonShutout,
     eggs: t.reasonEggs,
-    queenCaught: t.reasonQueenCaught,
+    queenCaught: t.reasonQueenCaught(state.roundTopTrumpMode),
   };
 
   const title = isMatchOver

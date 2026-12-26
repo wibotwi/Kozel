@@ -24,6 +24,16 @@ export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
   const limit = state.settings.matchPenaltyLimit;
   const compact = layout.isCompactPhone && !layout.isLandscape;
 
+  const trumpPending =
+    state.phase === 'chooseFirstTrump' ||
+    state.phase === 'chooseRevealStyle' ||
+    (state.phase === 'revealingTrump' && !state.trumpReveal?.decidedTrump);
+
+  const displayedTrumpSuit =
+    state.phase === 'revealingTrump' && state.trumpReveal?.decidedTrump
+      ? state.trumpReveal.decidedTrump
+      : state.trumpSuit;
+
   return (
     <View style={[styles.container, { maxWidth: layout.tableMaxWidth }]}>
       {/* Left: Team A (You & Partner) */}
@@ -45,14 +55,16 @@ export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
         </View>
       </View>
 
-      {/* Center: Round, Trump, Eggs */}
+      {/* Center: Round, Top Trump Badge, Active Trump Suit, Eggs */}
       <View style={styles.centerBox}>
         <Text style={styles.roundText}>
-          {t.round} {state.roundNumber} · ♣7★
+          {t.round} {state.roundNumber} · {t.topTrumpBadge[state.roundTopTrumpMode]}
         </Text>
         <View style={styles.badgesRow}>
           <View style={styles.trumpChip}>
-            <Text style={styles.trumpChipText}>{t.suitNames[state.trumpSuit]}</Text>
+            <Text style={styles.trumpChipText}>
+              {trumpPending ? `${t.trump}: ?` : t.suitNames[displayedTrumpSuit]}
+            </Text>
           </View>
           {state.pendingEggsBonus > 0 && (
             <View style={styles.eggsChip}>

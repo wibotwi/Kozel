@@ -1,6 +1,6 @@
 export type Suit = 'clubs' | 'spades' | 'hearts' | 'diamonds';
 
-export type Rank = '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A';
+export type Rank = '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A';
 
 export type EffectiveSuit = 'trump' | Suit;
 
@@ -29,14 +29,33 @@ export type Language = 'ru' | 'en';
 
 export type AiSpeed = 'fast' | 'normal' | 'relaxed';
 
+export type AiDifficulty = 'easy' | 'medium' | 'hard';
+
+/** Top permanent trump card: ♣7 («Кочерга») or ♣6 («Шаха») */
+export type TopTrumpMode = 'seven' | 'six';
+
+/** Exact 30/90 split rule: does 30 pts give +4 penalty (strict) or +2 penalty (safe)? */
+export type Even30Rule = 'penalty4' | 'penalty2';
+
+export type CardFaceStyle = 'classic' | 'russian' | 'minimal';
+
+export type CardBackStyle = 'crimson' | 'navy' | 'emerald' | 'obsidian';
+
+export type TrumpRevealStyle = 'openTop' | 'blindThree' | 'fourTableCards';
+
 export interface GameSettings {
-  /** Classic rule: catching opposing ♣Q with ♣7 in the same trick immediately penalizes +4 */
+  /** Top permanent trump: ♣7 (Кочерга) or ♣6 (Шаха) */
+  topTrumpMode: TopTrumpMode;
+  /** Exact 30/90 rule: penalty4 (<=30 gets +4) or penalty2 (<30 gets +4, 30 gets +2) */
+  even30Rule: Even30Rule;
+  /** Classic rule: catching opposing ♣Q with top trump (♣7/♣6) immediately penalizes +4 */
   catchQueenOfClubsRule: boolean;
   /** Target penalty points to lose the match (classic = 12) */
   matchPenaltyLimit: number;
-  /** Default trump suit (classic = clubs) */
-  trumpSuit: Suit;
+  aiDifficulty: AiDifficulty;
   aiSpeed: AiSpeed;
+  cardFaceStyle: CardFaceStyle;
+  cardBackStyle: CardBackStyle;
   language: Language;
 }
 
@@ -75,7 +94,37 @@ export interface RoundSummary {
   matchWinner: Team | null;
 }
 
+export interface RevealedTableCard {
+  seat: Seat;
+  card: Card;
+}
+
+export interface TrumpRevealState {
+  style: TrumpRevealStyle;
+  chooserSeat: Seat;
+  /** Current shuffled 32-card deck being dealt for this reveal */
+  deck: Card[];
+  /** Cards revealed face-up on the table during Style 1 or Style 3 */
+  revealedCards: RevealedTableCard[];
+  /** Next index in `deck` for sequential dealing (Style 1 & Style 3) */
+  nextDeckIndex: number;
+  /** Chooser's 3 blind cards in Style 2 */
+  blindHand: Card[];
+  /** Partial hands dealt during Style 3 (7 hidden cards per revealed seat) */
+  partialHands: Record<Seat, Card[]>;
+  /** True when 3 consecutive J/Q in Style 1 (or 4 J/Q in Style 3) force a redeal */
+  needsRedeal: boolean;
+  redealCount: number;
+  /** Set once the trump suit has been decided */
+  decidedTrump: Suit | null;
+  /** Waiting for human to pick suit in Style 2 */
+  awaitingSuitChoice: boolean;
+}
+
 export type GamePhase =
+  | 'chooseFirstTrump'
+  | 'chooseRevealStyle'
+  | 'revealingTrump'
   | 'playing'
   | 'trickComplete'
   | 'roundOver'
@@ -85,6 +134,14 @@ export interface GameState {
   phase: GamePhase;
   roundNumber: number;
   trumpSuit: Suit;
+  /** Active top-trump mode locked for the current round */
+  roundTopTrumpMode: TopTrumpMode;
+  /** Seat responsible for choosing trump / reveal style this round */
+  trumpChooserSeat: Seat;
+  /** Non-null during `revealingTrump` phase */
+  trumpReveal: TrumpRevealState | null;
+  /** Last reveal style used (for status banner/UI feedback) */
+  lastRevealStyle: TrumpRevealStyle | null;
   hands: Record<Seat, Card[]>;
   currentTrick: TrickPlay[];
   currentTurn: Seat;
