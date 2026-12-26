@@ -71,6 +71,23 @@ export interface Translations {
   startRoundBtn: string;
   redealNowBtn: string;
 
+  // Single-trump partner swap
+  swapHumanOfferTitle: string;
+  swapHumanOfferDesc: string;
+  swapGiveToPartnerBtn: string;
+  swapKeepBtn: string;
+  swapPartnerOfferTitle: (partnerName: string) => string;
+  swapPartnerOfferDesc: string;
+  swapTakeTrumpBtn: string;
+  swapDeclineBtn: string;
+  swapPickReturnTitle: string;
+  swapPickReturnDesc: string;
+  swapResultTeamATitle: string;
+  swapGaveLabel: string;
+  swapReceivedLabel: string;
+  swapResultOpponents: (giver: string, receiver: string) => string;
+  swapContinueBtn: string;
+
   // Settings
   settingsTitle: string;
   settingsSectionAppearance: string;
@@ -87,6 +104,8 @@ export interface Translations {
   settingTrumpSelectionMode: string;
   settingTrumpModeOpenAlways: string;
   settingTrumpModeChoose3: string;
+  settingSingleTrumpSwap: string;
+  settingSingleTrumpSwapDesc: string;
   settingEven30: string;
   settingEven30Penalty4: string;
   settingEven30Penalty2: string;
@@ -203,6 +222,27 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     startRoundBtn: 'Играть',
     redealNowBtn: 'Перетасовать',
 
+    swapHumanOfferTitle: 'У вас 1 козырь — отдать напарнику?',
+    swapHumanOfferDesc:
+      'Вы можете отдать свой единственный козырь напарнику, а он вернёт вам 1 некозырную карту.',
+    swapGiveToPartnerBtn: 'Отдать напарнику',
+    swapKeepBtn: 'Оставить себе',
+    swapPartnerOfferTitle: (partnerName) =>
+      `${partnerName} отдаёт последний козырь!`,
+    swapPartnerOfferDesc:
+      'Заберите единственный козырь напарника и отдайте ему 1 некозырную карту взамен.',
+    swapTakeTrumpBtn: 'Забрать козырь',
+    swapDeclineBtn: 'Не надо',
+    swapPickReturnTitle: 'Выберите карту для напарника',
+    swapPickReturnDesc:
+      'Нажмите на любую некозырную карту в вашей руке, чтобы отдать её напарнику.',
+    swapResultTeamATitle: 'Обмен с напарником',
+    swapGaveLabel: 'Вы отдали',
+    swapReceivedLabel: 'Вы получили',
+    swapResultOpponents: (giver, receiver) =>
+      `${giver} отдал последний козырь игроку ${receiver}`,
+    swapContinueBtn: 'Играть',
+
     settingsTitle: 'Настройки',
     settingsSectionAppearance: 'Внешний вид карт',
     settingsSectionRules: 'Правила игры',
@@ -227,6 +267,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingTrumpSelectionMode: 'Определение козыря',
     settingTrumpModeOpenAlways: 'Открытие карты',
     settingTrumpModeChoose3: 'Выбор из 3 стилей',
+    settingSingleTrumpSwap: 'Отдача последнего козыря',
+    settingSingleTrumpSwapDesc:
+      'Игрок с 1 козырем может передать его напарнику в обмен на 1 карту',
     settingEven30: 'При счёте ровно 30 / 90',
     settingEven30Penalty4: '30 = +4 штр. (строго >30)',
     settingEven30Penalty2: '30 = +2 штр. (30 спасает)',
@@ -376,6 +419,27 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     startRoundBtn: 'Play Round',
     redealNowBtn: 'Reshuffle',
 
+    swapHumanOfferTitle: 'You have 1 trump — give to Partner?',
+    swapHumanOfferDesc:
+      'You can pass your only high/trump card to your partner and receive 1 non-trump card back.',
+    swapGiveToPartnerBtn: 'Give to Partner',
+    swapKeepBtn: 'Keep It',
+    swapPartnerOfferTitle: (partnerName) =>
+      `${partnerName} offers their last trump!`,
+    swapPartnerOfferDesc:
+      'Take your partner’s only high/trump card and send 1 non-trump card back.',
+    swapTakeTrumpBtn: 'Take Trump',
+    swapDeclineBtn: 'Decline',
+    swapPickReturnTitle: 'Pick a Card for Your Partner',
+    swapPickReturnDesc:
+      'Tap any highlighted non-trump card in your hand to send back to your partner.',
+    swapResultTeamATitle: 'Partner Swap Complete',
+    swapGaveLabel: 'You gave',
+    swapReceivedLabel: 'You received',
+    swapResultOpponents: (giver, receiver) =>
+      `${giver} passed their last trump to ${receiver}`,
+    swapContinueBtn: 'Play',
+
     settingsTitle: 'Settings',
     settingsSectionAppearance: 'Card Appearance',
     settingsSectionRules: 'Game Rules',
@@ -400,6 +464,9 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingTrumpSelectionMode: 'Trump Reveal Mode',
     settingTrumpModeOpenAlways: 'Open Top Card',
     settingTrumpModeChoose3: 'Choose (3 Styles)',
+    settingSingleTrumpSwap: 'Single-Trump Partner Swap',
+    settingSingleTrumpSwapDesc:
+      'Player holding only 1 trump may pass it to partner in exchange for 1 card back',
     settingEven30: 'Exact 30 / 90 Split',
     settingEven30Penalty4: '30 = +4 pen. (strict >30)',
     settingEven30Penalty2: '30 = +2 pen. (30 is safe)',

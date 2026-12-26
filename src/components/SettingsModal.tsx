@@ -203,6 +203,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <View style={styles.toggleRow}>
               <View style={styles.toggleCopy}>
+                <Text style={styles.toggleTitle}>{t.settingSingleTrumpSwap}</Text>
+                <Text style={styles.toggleDesc}>
+                  {t.settingSingleTrumpSwapDesc}
+                </Text>
+              </View>
+              <Switch
+                value={settings.allowSingleTrumpSwap}
+                onValueChange={(value) => onUpdate({ allowSingleTrumpSwap: value })}
+                trackColor={{ false: '#234237', true: PALETTE.gold }}
+                thumbColor={PALETTE.cardPaper}
+              />
+            </View>
+
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleCopy}>
                 <Text style={styles.toggleTitle}>{t.settingQueenCatch}</Text>
                 <Text style={styles.toggleDesc}>
                   {t.settingQueenCatchDesc(settings.topTrumpMode)}

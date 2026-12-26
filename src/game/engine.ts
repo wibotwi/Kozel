@@ -1,11 +1,18 @@
 import {
+  chooseAiSwapReturnCard,
+  shouldAiExecuteLastTrumpSwap,
+} from './ai';
+import {
   createDeck,
   decideTrumpFromFourCards,
   DEFAULT_SETTINGS,
   evaluateRoundOutcome,
   findJackOfClubsHolder,
   getImmediateReshuffleReason,
+  getLegalSwapReturnCards,
   getNextSeat,
+  getPartnerSeat,
+  getTrumpCardsInHand,
   isCardPlayable,
   isPermanentFaceCard,
   resolveTrick,
@@ -43,9 +50,7 @@ function dealPreTrumpHands(
 }
 
 /**
- * Starts a brand-new match:
- * Round 1 deals all 32 cards and finds who holds ♣J («трефовый валет»).
- * That player chooses the first trump suit and leads Trick 1.
+ * Starts a brand-new match.
  */
 export function createNewMatch(
   settings: Partial<GameSettings> = {},
@@ -62,6 +67,7 @@ export function createNewMatch(
       roundTopTrumpMode: mergedSettings.topTrumpMode,
       trumpChooserSeat: starter,
       trumpReveal: null,
+      trumpSwap: null,
       lastRevealStyle: null,
       hands: emptyHands(),
       currentTrick: [],
@@ -93,6 +99,7 @@ export function createNewMatch(
     roundTopTrumpMode: mergedSettings.topTrumpMode,
     trumpChooserSeat: jackHolder,
     trumpReveal: null,
+    trumpSwap: null,
     lastRevealStyle: null,
     hands,
     currentTrick: [],
@@ -128,20 +135,17 @@ export function selectFirstTrump(state: GameState, suit: Suit): GameState {
     3: sortHand(state.hands[3], suit, mode),
   };
 
-  return {
+  return enterPostDealPhase({
     ...state,
-    phase: 'playing',
     trumpSuit: suit,
     hands: sortedHands,
     currentTurn: state.trumpChooserSeat,
     trickLeader: state.trumpChooserSeat,
-  };
+  });
 }
 
 /**
  * Advances to the next round (or starts a new match if matchOver).
- * The starting player rotates clockwise each round and either immediately
- * opens the top card (`openTopAlways`) or chooses from 3 reveal styles (`chooseStyle`).
  */
 export function startNextRound(
   state: GameState,
@@ -159,6 +163,7 @@ export function startNextRound(
     roundTopTrumpMode: state.settings.topTrumpMode,
     trumpChooserSeat: nextChooser,
     trumpReveal: null,
+    trumpSwap: null,
     hands: emptyHands(),
     currentTrick: [],
     currentTurn: nextChooser,
@@ -424,20 +429,20 @@ export function pickBlindThreeTrump(state: GameState, suit: Suit): GameState {
     cursor += 8;
   }
 
-  return {
+  return enterPostDealPhase({
     ...state,
-    phase: 'playing',
     trumpSuit: suit,
     trumpReveal: null,
     hands,
     currentTurn: chooser,
     trickLeader: chooser,
-  };
+  });
 }
 
 /**
  * Completes Style 1 or Style 3 once `decidedTrump` is set:
- * assigns all 32 cards to the 4 hands, sorts them for the new trump, and begins Trick 1.
+ * assigns all 32 cards to the 4 hands, sorts them for the new trump,
+ * and checks for single-trump partner swap («Отдача последнего козыря») before Trick 1.
  */
 export function finalizeTrumpReveal(state: GameState): GameState {
   if (state.phase !== 'revealingTrump' || !state.trumpReveal) {
@@ -464,15 +469,14 @@ export function finalizeTrumpReveal(state: GameState): GameState {
       cursor += 8;
     }
 
-    return {
+    return enterPostDealPhase({
       ...state,
-      phase: 'playing',
       trumpSuit: trump,
       trumpReveal: null,
       hands,
       currentTurn: chooser,
       trickLeader: chooser,
-    };
+    });
   }
 
   if (reveal.style === 'fourTableCards') {
@@ -482,18 +486,312 @@ export function finalizeTrumpReveal(state: GameState): GameState {
       hands[entry.seat] = sortHand(combined, trump, mode);
     }
 
-    return {
+    return enterPostDealPhase({
       ...state,
-      phase: 'playing',
       trumpSuit: trump,
       trumpReveal: null,
       hands,
       currentTurn: chooser,
       trickLeader: chooser,
-    };
+    });
   }
 
   return state;
+}
+
+function executeCardSwap(
+  hands: Record<Seat, Card[]>,
+  giverSeat: Seat,
+  receiverSeat: Seat,
+  offeredTrump: Card,
+  returnedCard: Card,
+  trumpSuit: Suit,
+  topTrumpMode: GameSettings['topTrumpMode']
+): Record<Seat, Card[]> {
+  const nextGiver = sortHand(
+    [
+      ...hands[giverSeat].filter((c) => c.id !== offeredTrump.id),
+      returnedCard,
+    ],
+    trumpSuit,
+    topTrumpMode
+  );
+  const nextReceiver = sortHand(
+    [
+      ...hands[receiverSeat].filter((c) => c.id !== returnedCard.id),
+      offeredTrump,
+    ],
+    trumpSuit,
+    topTrumpMode
+  );
+
+  return {
+    ...hands,
+    [giverSeat]: nextGiver,
+    [receiverSeat]: nextReceiver,
+  };
+}
+
+/**
+ * Checks whether any seat qualifies for the single-trump partner swap («Отдача последнего козыря»):
+ * - Team A (You = Seat 0, Partner = Seat 2) checked first so human can choose to give or accept
+ * - Team B (Ivan = Seat 1, Olga = Seat 3) checked next using AI strategy
+ * - Proceeds immediately to `playing` once no eligible swaps remain.
+ */
+export function enterPostDealPhase(
+  state: GameState,
+  checkedSeats: Seat[] = [],
+  teamASwapped = false,
+  teamBSwapped = false
+): GameState {
+  if (!state.settings.allowSingleTrumpSwap) {
+    return {
+      ...state,
+      phase: 'playing',
+      trumpSwap: null,
+    };
+  }
+
+  const mode = state.roundTopTrumpMode;
+  const suit = state.trumpSuit;
+
+  // 1. Check Team A: Seat 0 (You) first, then Seat 2 (Partner)
+  if (!teamASwapped) {
+    if (!checkedSeats.includes(0)) {
+      const myTrumps = getTrumpCardsInHand(state.hands[0], suit, mode);
+      if (myTrumps.length === 1) {
+        return {
+          ...state,
+          phase: 'trumpSwap',
+          trumpSwap: {
+            step: 'humanOffer',
+            giverSeat: 0,
+            receiverSeat: 2,
+            offeredTrump: myTrumps[0],
+            returnedCard: null,
+            revealCardsToHuman: true,
+            checkedSeats,
+            teamASwapped,
+            teamBSwapped,
+          },
+        };
+      }
+    }
+
+    if (!checkedSeats.includes(2)) {
+      const partnerTrumps = getTrumpCardsInHand(state.hands[2], suit, mode);
+      if (partnerTrumps.length === 1) {
+        return {
+          ...state,
+          phase: 'trumpSwap',
+          trumpSwap: {
+            step: 'partnerOffersHuman',
+            giverSeat: 2,
+            receiverSeat: 0,
+            offeredTrump: partnerTrumps[0],
+            returnedCard: null,
+            revealCardsToHuman: true,
+            checkedSeats,
+            teamASwapped,
+            teamBSwapped,
+          },
+        };
+      }
+    }
+  }
+
+  // 2. Check Team B (Opponents: Seat 1 & Seat 3)
+  if (!teamBSwapped) {
+    for (const oppSeat of [1, 3] as Seat[]) {
+      if (checkedSeats.includes(oppSeat)) continue;
+      const oppTrumps = getTrumpCardsInHand(state.hands[oppSeat], suit, mode);
+      if (oppTrumps.length !== 1) continue;
+
+      const oppPartner = getPartnerSeat(oppSeat);
+      const offered = oppTrumps[0];
+      if (
+        shouldAiExecuteLastTrumpSwap(
+          state.hands[oppSeat],
+          state.hands[oppPartner],
+          offered,
+          suit,
+          mode
+        )
+      ) {
+        const returned = chooseAiSwapReturnCard(
+          state.hands[oppPartner],
+          suit,
+          mode
+        );
+        const swappedHands = executeCardSwap(
+          state.hands,
+          oppSeat,
+          oppPartner,
+          offered,
+          returned,
+          suit,
+          mode
+        );
+        return {
+          ...state,
+          phase: 'trumpSwap',
+          hands: swappedHands,
+          trumpSwap: {
+            step: 'swapResult',
+            giverSeat: oppSeat,
+            receiverSeat: oppPartner,
+            offeredTrump: offered,
+            returnedCard: returned,
+            revealCardsToHuman: false,
+            checkedSeats: [...checkedSeats, oppSeat, oppPartner],
+            teamASwapped,
+            teamBSwapped: true,
+          },
+        };
+      }
+    }
+  }
+
+  return {
+    ...state,
+    phase: 'playing',
+    trumpSwap: null,
+  };
+}
+
+/**
+ * Human (Seat 0) has 1 trump and chooses to give it to Partner (Seat 2).
+ * Partner sends back their lowest-value non-trump card.
+ */
+export function acceptHumanGiveTrumpToPartner(state: GameState): GameState {
+  if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
+  const swap = state.trumpSwap;
+  if (swap.step !== 'humanOffer') return state;
+
+  const returned = chooseAiSwapReturnCard(
+    state.hands[2],
+    state.trumpSuit,
+    state.roundTopTrumpMode
+  );
+  const nextHands = executeCardSwap(
+    state.hands,
+    0,
+    2,
+    swap.offeredTrump,
+    returned,
+    state.trumpSuit,
+    state.roundTopTrumpMode
+  );
+
+  return {
+    ...state,
+    hands: nextHands,
+    trumpSwap: {
+      ...swap,
+      step: 'swapResult',
+      returnedCard: returned,
+      revealCardsToHuman: true,
+      checkedSeats: [...swap.checkedSeats, 0, 2],
+      teamASwapped: true,
+    },
+  };
+}
+
+/**
+ * Human declines to give away their 1 trump OR declines Partner's offered 1 trump.
+ */
+export function declineTrumpSwap(state: GameState): GameState {
+  if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
+  const swap = state.trumpSwap;
+  if (
+    swap.step !== 'humanOffer' &&
+    swap.step !== 'partnerOffersHuman' &&
+    swap.step !== 'humanPickReturnCard'
+  ) {
+    return state;
+  }
+
+  const nextChecked = [...swap.checkedSeats, swap.giverSeat];
+  return enterPostDealPhase(
+    state,
+    nextChecked,
+    swap.teamASwapped,
+    swap.teamBSwapped
+  );
+}
+
+/**
+ * Human accepts Partner's offered last trump and enters card selection to pick 1 non-trump card to send back.
+ */
+export function beginPickReturnCard(state: GameState): GameState {
+  if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
+  if (state.trumpSwap.step !== 'partnerOffersHuman') return state;
+
+  return {
+    ...state,
+    trumpSwap: {
+      ...state.trumpSwap,
+      step: 'humanPickReturnCard',
+    },
+  };
+}
+
+/**
+ * Human selects which card from their hand to send back to Partner in exchange for Partner's last trump.
+ */
+export function completeHumanReturnCardSwap(
+  state: GameState,
+  cardId: string
+): GameState {
+  if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
+  const swap = state.trumpSwap;
+  if (swap.step !== 'humanPickReturnCard') return state;
+
+  const legal = getLegalSwapReturnCards(
+    state.hands[0],
+    state.trumpSuit,
+    state.roundTopTrumpMode
+  );
+  const chosen = legal.find((c) => c.id === cardId);
+  if (!chosen) return state;
+
+  const nextHands = executeCardSwap(
+    state.hands,
+    2,
+    0,
+    swap.offeredTrump,
+    chosen,
+    state.trumpSuit,
+    state.roundTopTrumpMode
+  );
+
+  return {
+    ...state,
+    hands: nextHands,
+    trumpSwap: {
+      ...swap,
+      step: 'swapResult',
+      returnedCard: chosen,
+      revealCardsToHuman: true,
+      checkedSeats: [...swap.checkedSeats, 0, 2],
+      teamASwapped: true,
+    },
+  };
+}
+
+/**
+ * Continues past a completed swap result banner to check remaining team or start Trick 1.
+ */
+export function continueAfterSwapResult(state: GameState): GameState {
+  if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
+  if (state.trumpSwap.step !== 'swapResult') return state;
+  const swap = state.trumpSwap;
+  return enterPostDealPhase(
+    state,
+    swap.checkedSeats,
+    swap.teamASwapped,
+    swap.teamBSwapped
+  );
 }
 
 export function playCard(state: GameState, seat: Seat, cardId: string): GameState {

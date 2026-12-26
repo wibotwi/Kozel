@@ -19,9 +19,14 @@ import {
   chooseAiTrumpRevealStyle,
 } from '../game/ai';
 import {
+  acceptHumanGiveTrumpToPartner,
   advanceTrumpReveal,
+  beginPickReturnCard,
   collectCompletedTrick,
+  completeHumanReturnCardSwap,
+  continueAfterSwapResult,
   createNewMatch,
+  declineTrumpSwap,
   finalizeTrumpReveal,
   pickBlindThreeTrump,
   playCard,
@@ -30,7 +35,7 @@ import {
   startTrumpReveal,
   updateSettings,
 } from '../game/engine';
-import { getLegalMoves, SUITS } from '../game/rules';
+import { getLegalMoves, getLegalSwapReturnCards, SUITS } from '../game/rules';
 import {
   AiSpeed,
   GameSettings,
@@ -89,8 +94,19 @@ export const GameTableScreen: React.FC = () => {
   const backStyle = state.settings.cardBackStyle;
 
   const isHumanTurn = state.phase === 'playing' && state.currentTurn === 0;
+  const isPickingSwapReturn =
+    state.phase === 'trumpSwap' &&
+    state.trumpSwap?.step === 'humanPickReturnCard';
 
   const playableIds = useMemo(() => {
+    if (isPickingSwapReturn) {
+      const legal = getLegalSwapReturnCards(
+        state.hands[0],
+        state.trumpSuit,
+        state.roundTopTrumpMode
+      );
+      return new Set(legal.map((c) => c.id));
+    }
     if (!isHumanTurn) return new Set<string>();
     const legal = getLegalMoves(
       state.hands[0],
@@ -101,6 +117,7 @@ export const GameTableScreen: React.FC = () => {
     return new Set(legal.map((c) => c.id));
   }, [
     isHumanTurn,
+    isPickingSwapReturn,
     state.hands,
     state.currentTrick,
     state.trumpSuit,
@@ -221,9 +238,49 @@ export const GameTableScreen: React.FC = () => {
     return () => clearTimeout(timer);
   }, [state.phase, state.lastCompletedTrick, state.settings.aiSpeed]);
 
+  // 6. Auto-continue past single-trump swap result banner
+  useEffect(() => {
+    if (state.phase !== 'trumpSwap' || state.trumpSwap?.step !== 'swapResult') {
+      return;
+    }
+    const delay = state.trumpSwap.revealCardsToHuman ? 2600 : 1850;
+    const timer = setTimeout(() => {
+      setState((prev) => continueAfterSwapResult(prev));
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [state.phase, state.trumpSwap?.step, state.trumpSwap?.giverSeat]);
+
   const handlePlayHumanCard = useCallback((cardId: string) => {
     triggerLightHaptic();
-    setState((prev) => playCard(prev, 0, cardId));
+    setState((prev) => {
+      if (
+        prev.phase === 'trumpSwap' &&
+        prev.trumpSwap?.step === 'humanPickReturnCard'
+      ) {
+        return completeHumanReturnCardSwap(prev, cardId);
+      }
+      return playCard(prev, 0, cardId);
+    });
+  }, []);
+
+  const handleGiveTrumpToPartner = useCallback(() => {
+    triggerLightHaptic();
+    setState((prev) => acceptHumanGiveTrumpToPartner(prev));
+  }, []);
+
+  const handleAcceptPartnerTrump = useCallback(() => {
+    triggerLightHaptic();
+    setState((prev) => beginPickReturnCard(prev));
+  }, []);
+
+  const handleDeclineSwap = useCallback(() => {
+    triggerLightHaptic();
+    setState((prev) => declineTrumpSwap(prev));
+  }, []);
+
+  const handleContinueSwap = useCallback(() => {
+    triggerLightHaptic();
+    setState((prev) => continueAfterSwapResult(prev));
   }, []);
 
   const handlePickFirstTrump = useCallback((suit: Suit) => {
@@ -330,6 +387,26 @@ export const GameTableScreen: React.FC = () => {
         t.revealStyleTitle[rev.style]
       );
       statusHighlight = false;
+    }
+  } else if (state.phase === 'trumpSwap' && state.trumpSwap) {
+    const swap = state.trumpSwap;
+    if (swap.step === 'humanOffer') {
+      statusBanner = t.swapHumanOfferTitle;
+      statusHighlight = true;
+    } else if (swap.step === 'partnerOffersHuman') {
+      statusBanner = t.swapPartnerOfferTitle(t.seatNames[swap.giverSeat]);
+      statusHighlight = true;
+    } else if (swap.step === 'humanPickReturnCard') {
+      statusBanner = t.swapPickReturnTitle;
+      statusHighlight = true;
+    } else if (swap.step === 'swapResult') {
+      statusBanner = swap.revealCardsToHuman
+        ? t.swapResultTeamATitle
+        : t.swapResultOpponents(
+            t.seatNames[swap.giverSeat],
+            t.seatNames[swap.receiverSeat]
+          );
+      statusHighlight = swap.revealCardsToHuman;
     }
   } else if (state.phase === 'trickComplete' && state.lastCompletedTrick) {
     const trick = state.lastCompletedTrick;
@@ -679,6 +756,191 @@ export const GameTableScreen: React.FC = () => {
       }
     }
 
+    // Phase: Single-Trump Partner Swap («Отдача последнего козыря»)
+    if (state.phase === 'trumpSwap' && state.trumpSwap) {
+      const swap = state.trumpSwap;
+
+      if (swap.step === 'humanOffer') {
+        return (
+          <View style={styles.promptPanel}>
+            <Text style={styles.promptTitle}>{t.swapHumanOfferTitle}</Text>
+            <Text style={styles.promptDesc}>{t.swapHumanOfferDesc}</Text>
+            <PlayingCard
+              card={swap.offeredTrump}
+              trumpSuit={state.trumpSuit}
+              topTrumpMode={state.roundTopTrumpMode}
+              language={state.settings.language}
+              faceStyle={faceStyle}
+              width={layout.trickCardWidth}
+              height={layout.trickCardHeight}
+              highlighted
+            />
+            <View style={styles.swapBtnRow}>
+              <Pressable
+                onPress={handleGiveTrumpToPartner}
+                style={({ pressed }) => [
+                  styles.swapPrimaryBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.swapPrimaryBtnText}>
+                  {t.swapGiveToPartnerBtn}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleDeclineSwap}
+                style={({ pressed }) => [
+                  styles.swapSecondaryBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.swapSecondaryBtnText}>{t.swapKeepBtn}</Text>
+              </Pressable>
+            </View>
+          </View>
+        );
+      }
+
+      if (swap.step === 'partnerOffersHuman') {
+        return (
+          <View style={styles.promptPanel}>
+            <Text style={styles.promptTitle}>
+              {t.swapPartnerOfferTitle(t.seatNames[swap.giverSeat])}
+            </Text>
+            <Text style={styles.promptDesc}>{t.swapPartnerOfferDesc}</Text>
+            <CardBack
+              width={layout.trickCardWidth}
+              height={layout.trickCardHeight}
+              backStyle={backStyle}
+            />
+            <View style={styles.swapBtnRow}>
+              <Pressable
+                onPress={handleAcceptPartnerTrump}
+                style={({ pressed }) => [
+                  styles.swapPrimaryBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.swapPrimaryBtnText}>
+                  {t.swapTakeTrumpBtn}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleDeclineSwap}
+                style={({ pressed }) => [
+                  styles.swapSecondaryBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.swapSecondaryBtnText}>
+                  {t.swapDeclineBtn}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        );
+      }
+
+      if (swap.step === 'humanPickReturnCard') {
+        return (
+          <View style={styles.promptPanel}>
+            <Text style={styles.promptTitle}>{t.swapPickReturnTitle}</Text>
+            <Text style={styles.promptDesc}>{t.swapPickReturnDesc}</Text>
+            <Pressable
+              onPress={handleDeclineSwap}
+              style={({ pressed }) => [
+                styles.swapSecondaryBtn,
+                { marginTop: 4, paddingHorizontal: 20 },
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <Text style={styles.swapSecondaryBtnText}>{t.swapDeclineBtn}</Text>
+            </Pressable>
+          </View>
+        );
+      }
+
+      if (swap.step === 'swapResult') {
+        if (swap.revealCardsToHuman && swap.returnedCard) {
+          const humanGave = swap.giverSeat === 0 ? swap.offeredTrump : swap.returnedCard;
+          const humanGot = swap.giverSeat === 0 ? swap.returnedCard : swap.offeredTrump;
+          return (
+            <View style={styles.promptPanel}>
+              <Text style={styles.promptTitle}>{t.swapResultTeamATitle}</Text>
+              <View style={styles.revealCardsRow}>
+                <View style={styles.revealCardColumn}>
+                  <Text style={styles.revealCardIndex}>{t.swapGaveLabel}</Text>
+                  <PlayingCard
+                    card={humanGave}
+                    trumpSuit={state.trumpSuit}
+                    topTrumpMode={state.roundTopTrumpMode}
+                    language={state.settings.language}
+                    faceStyle={faceStyle}
+                    width={layout.trickCardWidth}
+                    height={layout.trickCardHeight}
+                  />
+                </View>
+                <View style={styles.revealCardColumn}>
+                  <Text style={styles.revealCardIndex}>{t.swapReceivedLabel}</Text>
+                  <PlayingCard
+                    card={humanGot}
+                    trumpSuit={state.trumpSuit}
+                    topTrumpMode={state.roundTopTrumpMode}
+                    language={state.settings.language}
+                    faceStyle={faceStyle}
+                    width={layout.trickCardWidth}
+                    height={layout.trickCardHeight}
+                    highlighted
+                  />
+                </View>
+              </View>
+              <Pressable
+                onPress={handleContinueSwap}
+                style={({ pressed }) => [
+                  styles.revealActionPill,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.revealActionText}>{t.swapContinueBtn}</Text>
+              </Pressable>
+            </View>
+          );
+        }
+
+        return (
+          <View style={styles.promptPanel}>
+            <Text style={styles.promptTitle}>
+              {t.swapResultOpponents(
+                t.seatNames[swap.giverSeat],
+                t.seatNames[swap.receiverSeat]
+              )}
+            </Text>
+            <View style={styles.revealCardsRow}>
+              <CardBack
+                width={Math.round(layout.trickCardWidth * 0.82)}
+                height={Math.round(layout.trickCardHeight * 0.82)}
+                backStyle={backStyle}
+              />
+              <CardBack
+                width={Math.round(layout.trickCardWidth * 0.82)}
+                height={Math.round(layout.trickCardHeight * 0.82)}
+                backStyle={backStyle}
+              />
+            </View>
+            <Pressable
+              onPress={handleContinueSwap}
+              style={({ pressed }) => [
+                styles.revealActionPill,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <Text style={styles.revealActionText}>{t.swapContinueBtn}</Text>
+            </Pressable>
+          </View>
+        );
+      }
+    }
+
     // Default: Trick play arena with persistent Dominant Suit center watermark
     return (
       <Pressable
@@ -778,7 +1040,7 @@ export const GameTableScreen: React.FC = () => {
         <View style={styles.handRow}>
           {state.hands[0].map((card, index) => {
             const playable = playableIds.has(card.id);
-            const dimmed = isHumanTurn && !playable;
+            const dimmed = (isHumanTurn || isPickingSwapReturn) && !playable;
             const total = state.hands[0].length;
             const centerOffset = index - (total - 1) / 2;
             const tiltDeg = layout.isTablet ? centerOffset * 1.4 : centerOffset * 1.8;
@@ -1142,6 +1404,42 @@ const styles = StyleSheet.create({
     color: '#1A1204',
     fontSize: 13,
     fontWeight: '800',
+  },
+  swapBtnRow: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  swapPrimaryBtn: {
+    flex: 1,
+    backgroundColor: PALETTE.gold,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  swapPrimaryBtnText: {
+    color: '#1A1204',
+    fontSize: 12.5,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  swapSecondaryBtn: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: PALETTE.surfaceBorder,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  swapSecondaryBtnText: {
+    color: PALETTE.textPrimary,
+    fontSize: 12.5,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   bannerWrap: {
     alignItems: 'center',

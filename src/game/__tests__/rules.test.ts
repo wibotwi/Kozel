@@ -5,9 +5,15 @@ import {
   chooseAiTrumpRevealStyle,
 } from '../ai';
 import {
+  acceptHumanGiveTrumpToPartner,
   advanceTrumpReveal,
+  beginPickReturnCard,
   collectCompletedTrick,
+  completeHumanReturnCardSwap,
+  continueAfterSwapResult,
   createNewMatch,
+  declineTrumpSwap,
+  enterPostDealPhase,
   finalizeTrumpReveal,
   pickBlindThreeTrump,
   playCard,
@@ -22,7 +28,9 @@ import {
   evaluateRoundOutcome,
   getCardPoints,
   getLegalMoves,
+  getLegalSwapReturnCards,
   getOrderedTrumpCards,
+  getTrumpCardsInHand,
   isTrump,
   resolveTrick,
 } from '../rules';
@@ -431,7 +439,7 @@ describe('Before-round Card Opening & Clockwise Rotation', () => {
     expect(state.trumpReveal?.decidedTrump).not.toBeNull();
 
     state = finalizeTrumpReveal(state);
-    expect(state.phase).toBe('playing');
+    expect(['playing', 'trumpSwap']).toContain(state.phase);
     const allIds = new Set([
       ...state.hands[0],
       ...state.hands[1],
@@ -457,6 +465,150 @@ describe('Before-round Card Opening & Clockwise Rotation', () => {
   });
 });
 
+describe('Single-Trump Partner Swap («Отдача последнего козыря»)', () => {
+  it('lets human with 1 trump give it to partner and receive 1 non-trump card back', () => {
+    const base = createNewMatch({ allowSingleTrumpSwap: true }, seededRng(1));
+    const hands = {
+      0: [
+        createCard('hearts', '8'), // single trump (hearts is trump)
+        createCard('spades', 'A'),
+        createCard('spades', '10'),
+        createCard('spades', 'K'),
+        createCard('spades', '9'),
+        createCard('diamonds', 'A'),
+        createCard('diamonds', '10'),
+        createCard('diamonds', 'K'),
+      ],
+      2: [
+        createCard('clubs', 'Q'),
+        createCard('spades', 'Q'),
+        createCard('hearts', 'A'),
+        createCard('hearts', '10'),
+        createCard('clubs', '9'),
+        createCard('clubs', '8'),
+        createCard('diamonds', '8'),
+        createCard('diamonds', '7'),
+      ],
+      1: [
+        createCard('hearts', 'Q'),
+        createCard('diamonds', 'Q'),
+        createCard('clubs', 'J'),
+        createCard('spades', 'J'),
+        createCard('clubs', 'A'),
+        createCard('clubs', '10'),
+        createCard('clubs', 'K'),
+        createCard('spades', '8'),
+      ],
+      3: [
+        createCard('hearts', 'J'),
+        createCard('diamonds', 'J'),
+        createCard('clubs', '7'),
+        createCard('hearts', 'K'),
+        createCard('hearts', '9'),
+        createCard('hearts', '7'),
+        createCard('spades', '7'),
+        createCard('diamonds', '9'),
+      ],
+    };
+
+    let state = enterPostDealPhase({
+      ...base,
+      trumpSuit: 'hearts',
+      roundTopTrumpMode: 'seven',
+      hands,
+    });
+
+    expect(state.phase).toBe('trumpSwap');
+    expect(state.trumpSwap?.step).toBe('humanOffer');
+    expect(state.trumpSwap?.offeredTrump.id).toBe('8_hearts');
+
+    state = acceptHumanGiveTrumpToPartner(state);
+    expect(state.trumpSwap?.step).toBe('swapResult');
+    expect(state.hands[0]).toHaveLength(8);
+    expect(state.hands[2]).toHaveLength(8);
+    // Human now has 0 trumps, partner gained ♥8
+    expect(getTrumpCardsInHand(state.hands[0], 'hearts', 'seven')).toHaveLength(0);
+    expect(state.hands[2].some((c) => c.id === '8_hearts')).toBe(true);
+
+    state = continueAfterSwapResult(state);
+    expect(state.phase).toBe('playing');
+  });
+
+  it('lets partner with 1 trump offer it to human and requires human to return a non-trump card', () => {
+    const base = createNewMatch({ allowSingleTrumpSwap: true }, seededRng(2));
+    const hands = {
+      0: [
+        createCard('clubs', 'Q'),
+        createCard('spades', 'Q'),
+        createCard('hearts', 'A'),
+        createCard('spades', 'A'),
+        createCard('spades', '9'),
+        createCard('diamonds', '9'),
+        createCard('diamonds', '8'),
+        createCard('diamonds', '7'),
+      ],
+      2: [
+        createCard('diamonds', 'J'), // Partner's ONLY trump
+        createCard('spades', '10'),
+        createCard('spades', 'K'),
+        createCard('spades', '8'),
+        createCard('spades', '7'),
+        createCard('clubs', 'A'),
+        createCard('clubs', '10'),
+        createCard('clubs', 'K'),
+      ],
+      1: [
+        createCard('hearts', 'Q'),
+        createCard('diamonds', 'Q'),
+        createCard('clubs', 'J'),
+        createCard('spades', 'J'),
+        createCard('clubs', '9'),
+        createCard('clubs', '8'),
+        createCard('diamonds', 'A'),
+        createCard('diamonds', '10'),
+      ],
+      3: [
+        createCard('hearts', 'J'),
+        createCard('clubs', '7'),
+        createCard('hearts', '10'),
+        createCard('hearts', 'K'),
+        createCard('hearts', '9'),
+        createCard('hearts', '8'),
+        createCard('hearts', '7'),
+        createCard('diamonds', 'K'),
+      ],
+    };
+
+    let state = enterPostDealPhase({
+      ...base,
+      trumpSuit: 'hearts',
+      roundTopTrumpMode: 'seven',
+      hands,
+    });
+
+    expect(state.phase).toBe('trumpSwap');
+    expect(state.trumpSwap?.step).toBe('partnerOffersHuman');
+    expect(state.trumpSwap?.giverSeat).toBe(2);
+
+    state = beginPickReturnCard(state);
+    expect(state.trumpSwap?.step).toBe('humanPickReturnCard');
+
+    // Trying to return a trump card (♣Q) must be ignored when non-trumps exist
+    const rejected = completeHumanReturnCardSwap(state, 'Q_clubs');
+    expect(rejected).toBe(state);
+
+    // Returning a legal non-trump (♦7) executes swap
+    state = completeHumanReturnCardSwap(state, '7_diamonds');
+    expect(state.trumpSwap?.step).toBe('swapResult');
+    expect(state.hands[0].some((c) => c.id === 'J_diamonds')).toBe(true);
+    expect(state.hands[2].some((c) => c.id === '7_diamonds')).toBe(true);
+    expect(getTrumpCardsInHand(state.hands[2], 'hearts', 'seven')).toHaveLength(0);
+
+    state = continueAfterSwapResult(state);
+    expect(state.phase).toBe('playing');
+  });
+});
+
 describe('Full AI match simulation across difficulties and modes', () => {
   it.each<[AiDifficulty, TopTrumpMode]>([
     ['easy', 'seven'],
@@ -470,7 +622,7 @@ describe('Full AI match simulation across difficulties and modes', () => {
     );
     let guard = 0;
 
-    while (state.phase !== 'matchOver' && guard < 2000) {
+    while (state.phase !== 'matchOver' && guard < 2500) {
       guard++;
       if (state.phase === 'chooseFirstTrump') {
         const suit = chooseAiSuitFromHand(
@@ -494,6 +646,23 @@ describe('Full AI match simulation across difficulties and modes', () => {
           state = pickBlindThreeTrump(state, suit);
         } else {
           state = advanceTrumpReveal(state, rng);
+        }
+      } else if (state.phase === 'trumpSwap' && state.trumpSwap) {
+        if (state.trumpSwap.step === 'humanOffer') {
+          state = acceptHumanGiveTrumpToPartner(state);
+        } else if (state.trumpSwap.step === 'partnerOffersHuman') {
+          state = beginPickReturnCard(state);
+        } else if (state.trumpSwap.step === 'humanPickReturnCard') {
+          const legal = getLegalSwapReturnCards(
+            state.hands[0],
+            state.trumpSuit,
+            state.roundTopTrumpMode
+          );
+          state = completeHumanReturnCardSwap(state, legal[0].id);
+        } else if (state.trumpSwap.step === 'swapResult') {
+          state = continueAfterSwapResult(state);
+        } else {
+          state = declineTrumpSwap(state);
         }
       } else if (state.phase === 'playing') {
         const seat = state.currentTurn;

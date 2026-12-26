@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   even30Rule: 'penalty4',
   catchQueenOfClubsRule: true,
   trumpSelectionMode: 'openTopAlways',
+  allowSingleTrumpSwap: true,
   matchPenaltyLimit: 12,
   aiDifficulty: 'medium',
   aiSpeed: 'normal',
@@ -296,6 +297,27 @@ export function sortHandPreTrump(
     if (a.suit !== b.suit) return suitOrder[a.suit] - suitOrder[b.suit];
     return PLAIN_RANK_STRENGTH[b.rank] - PLAIN_RANK_STRENGTH[a.rank];
   });
+}
+
+export function getTrumpCardsInHand(
+  hand: Card[],
+  trumpSuit: Suit = 'clubs',
+  topTrumpMode: TopTrumpMode = 'seven'
+): Card[] {
+  return hand.filter((c) => isTrump(c, trumpSuit, topTrumpMode));
+}
+
+/**
+ * Cards legal to give back when receiving a partner's last trump:
+ * Must return a non-trump card if holding any; only if all cards are trumps may a trump be returned.
+ */
+export function getLegalSwapReturnCards(
+  hand: Card[],
+  trumpSuit: Suit = 'clubs',
+  topTrumpMode: TopTrumpMode = 'seven'
+): Card[] {
+  const nonTrumps = hand.filter((c) => !isTrump(c, trumpSuit, topTrumpMode));
+  return nonTrumps.length > 0 ? nonTrumps : [...hand];
 }
 
 export function getLegalMoves(

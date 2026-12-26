@@ -54,6 +54,8 @@ export interface GameSettings {
   catchQueenOfClubsRule: boolean;
   /** Before each round: always open top card (default) or let starter choose from 3 reveal styles */
   trumpSelectionMode: TrumpSelectionMode;
+  /** Classic rule: player with exactly 1 trump may pass it to partner in exchange for 1 non-trump card */
+  allowSingleTrumpSwap: boolean;
   /** Target penalty points to lose the match (classic = 12) */
   matchPenaltyLimit: number;
   aiDifficulty: AiDifficulty;
@@ -126,10 +128,31 @@ export interface TrumpRevealState {
   awaitingSuitChoice: boolean;
 }
 
+export type TrumpSwapStep =
+  | 'humanOffer'
+  | 'partnerOffersHuman'
+  | 'humanPickReturnCard'
+  | 'aiTeamSwap'
+  | 'swapResult';
+
+export interface TrumpSwapState {
+  step: TrumpSwapStep;
+  giverSeat: Seat;
+  receiverSeat: Seat;
+  offeredTrump: Card;
+  returnedCard: Card | null;
+  /** Whether the swapped cards are visible to the human player (Team A swaps only) */
+  revealCardsToHuman: boolean;
+  checkedSeats: Seat[];
+  teamASwapped: boolean;
+  teamBSwapped: boolean;
+}
+
 export type GamePhase =
   | 'chooseFirstTrump'
   | 'chooseRevealStyle'
   | 'revealingTrump'
+  | 'trumpSwap'
   | 'playing'
   | 'trickComplete'
   | 'roundOver'
@@ -145,6 +168,8 @@ export interface GameState {
   trumpChooserSeat: Seat;
   /** Non-null during `revealingTrump` phase */
   trumpReveal: TrumpRevealState | null;
+  /** Non-null during `trumpSwap` phase */
+  trumpSwap: TrumpSwapState | null;
   /** Last reveal style used (for status banner/UI feedback) */
   lastRevealStyle: TrumpRevealStyle | null;
   hands: Record<Seat, Card[]>;

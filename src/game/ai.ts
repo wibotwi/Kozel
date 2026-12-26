@@ -100,6 +100,60 @@ export function chooseAiSuitFromHand(
 }
 
 /**
+ * Decides which card an AI receiver sends back when accepting their partner's last trump:
+ * Must be a non-trump if available — prefers shedding a 0-point card (especially a singleton to create a void),
+ * avoiding giving away Aces or 10s unless forced.
+ */
+export function chooseAiSwapReturnCard(
+  receiverHand: Card[],
+  trumpSuit: Suit,
+  topTrumpMode: TopTrumpMode
+): Card {
+  const nonTrumps = receiverHand.filter(
+    (c) => !isTrump(c, trumpSuit, topTrumpMode)
+  );
+  if (nonTrumps.length === 0) {
+    // Only if receiver's entire hand is trumps: return weakest trump
+    return [...receiverHand].sort(
+      (a, b) =>
+        getTrumpPower(a, trumpSuit, topTrumpMode) -
+        getTrumpPower(b, trumpSuit, topTrumpMode)
+    )[0];
+  }
+
+  return [...nonTrumps].sort((a, b) => {
+    const ptDiff = getCardPoints(a) - getCardPoints(b);
+    if (ptDiff !== 0) return ptDiff;
+    return PLAIN_RANK_STRENGTH[a.rank] - PLAIN_RANK_STRENGTH[b.rank];
+  })[0];
+}
+
+/**
+ * Decides whether an AI pair (Team B, or AI partner deciding on an offer) executes a last-trump swap.
+ * Generally advantageous when giver's sole trump is weak/medium and receiver has trumps to consolidate.
+ */
+export function shouldAiExecuteLastTrumpSwap(
+  giverHand: Card[],
+  receiverHand: Card[],
+  offeredTrump: Card,
+  trumpSuit: Suit,
+  topTrumpMode: TopTrumpMode
+): boolean {
+  const receiverTrumps = receiverHand.filter((c) =>
+    isTrump(c, trumpSuit, topTrumpMode)
+  );
+  // If receiver already has 0 trumps and giver's single trump is weak, still fine or skip
+  if (receiverTrumps.length === 0 && giverHand.length === 8) {
+    return false;
+  }
+  // Never blindly give away top trump (♣7/♣6) unless receiver has 3+ trumps
+  if (isTopTrump(offeredTrump, topTrumpMode) && receiverTrumps.length < 3) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Chooses a legal card for an AI seat respecting `state.settings.aiDifficulty`.
  */
 export function chooseAiCard(
