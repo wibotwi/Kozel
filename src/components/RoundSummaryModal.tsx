@@ -1,8 +1,15 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { GameState, RoundEndReason } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE } from '../theme/layout';
+
+const ENDING_ART = {
+  tails: require('../../assets/endings/tails.jpg'),
+  rottenEggs: require('../../assets/endings/rotten_eggs.jpg'),
+  victory: require('../../assets/endings/victory.jpg'),
+  kozelLoss: require('../../assets/endings/kozel_loss.jpg'),
+};
 
 interface RoundSummaryModalProps {
   state: GameState;
@@ -53,6 +60,20 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
         ? t.teamOpponents
         : null;
 
+  const gameWinnerName =
+    summary.gameWinner === 'A'
+      ? t.teamYou
+      : summary.gameWinner === 'B'
+        ? t.teamOpponents
+        : null;
+
+  const rottenLoserName =
+    summary.rottenEggsTeam === 'A'
+      ? t.teamYou
+      : summary.rottenEggsTeam === 'B'
+        ? t.teamOpponents
+        : null;
+
   const isGoodForPlayer =
     summary.scoringMode === 'win'
       ? summary.scoredTeam === 'A'
@@ -61,142 +82,212 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
   const teamAFill = Math.min(100, Math.round((state.teamAScore / limit) * 100));
   const teamBFill = Math.min(100, Math.round((state.teamBScore / limit) * 100));
 
+  // Choose ending artwork(s) when a game ends or Dry Kozel hits
+  const showPictures = isGameOver || summary.dryKozelWinner !== null;
+  const endingImages: { key: string; source: number }[] = [];
+  if (isGameOver) {
+    if (summary.wonWithTails) {
+      endingImages.push({ key: 'tails', source: ENDING_ART.tails });
+    }
+    if (summary.rottenEggsTeam) {
+      endingImages.push({ key: 'rotten', source: ENDING_ART.rottenEggs });
+    }
+    if (endingImages.length === 0) {
+      endingImages.push({
+        key: playerWonGame ? 'win' : 'loss',
+        source: playerWonGame ? ENDING_ART.victory : ENDING_ART.kozelLoss,
+      });
+    }
+  } else if (summary.dryKozelWinner) {
+    endingImages.push({
+      key: 'dry',
+      source:
+        summary.dryKozelWinner === 'A'
+          ? ENDING_ART.victory
+          : ENDING_ART.kozelLoss,
+    });
+  }
+
   return (
     <Modal visible transparent animationType="fade">
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text
-            style={[
-              styles.title,
-              isGameOver && {
-                color: playerWonGame ? PALETTE.goldSoft : '#FF8A8A',
-              },
-            ]}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
           >
-            {title}
-          </Text>
+            {/* End-of-Game / Dry Kozel Artwork */}
+            {showPictures && endingImages.length > 0 && (
+              <View style={styles.artRow}>
+                {endingImages.map((art) => (
+                  <View
+                    key={art.key}
+                    style={[
+                      styles.artFrame,
+                      endingImages.length > 1 && styles.artFrameCompact,
+                    ]}
+                  >
+                    <Image
+                      source={art.source}
+                      style={[
+                        styles.artImg,
+                        endingImages.length > 1 && styles.artImgCompact,
+                      ]}
+                      resizeMode="cover"
+                    />
+                  </View>
+                ))}
+              </View>
+            )}
 
-          {isGameOver && (
-            <Text style={styles.matchDesc}>
-              {playerWonGame
-                ? t.gameOverWinDesc(summary.scoringMode)
-                : t.gameOverLoseDesc(summary.scoringMode)}
-            </Text>
-          )}
-
-          <View style={styles.reasonPill}>
-            <Text style={styles.reasonText}>{reasonLabels[summary.reason]}</Text>
-          </View>
-
-          {/* Points & Tricks Comparison */}
-          <View style={styles.scoreRow}>
-            <View style={styles.scoreCol}>
-              <Text style={styles.colTeam}>{t.teamYou}</Text>
-              <Text style={styles.colBig}>{summary.teamAPoints}</Text>
-              <Text style={styles.colSub}>
-                {t.tricks}: {summary.teamATricks}
-              </Text>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.scoreCol}>
-              <Text style={styles.colTeam}>{t.teamOpponents}</Text>
-              <Text style={styles.colBig}>{summary.teamBPoints}</Text>
-              <Text style={styles.colSub}>
-                {t.tricks}: {summary.teamBTricks}
-              </Text>
-            </View>
-          </View>
-
-          {/* Dry Kozel special award */}
-          {dryWinnerName && (
-            <View
+            <Text
               style={[
-                styles.awardBox,
-                summary.dryKozelWinner === 'A'
-                  ? styles.awardBoxGood
-                  : styles.awardBoxBad,
+                styles.title,
+                isGameOver && {
+                  color: playerWonGame ? PALETTE.goldSoft : '#FF8A8A',
+                },
               ]}
             >
-              <Text style={styles.awardText}>
-                {t.dryKozelAwardText(dryWinnerName)}
-              </Text>
-            </View>
-          )}
-
-          {/* Regular Score Award */}
-          {scoredTeamName && summary.scoreAwarded > 0 && (
-            <View
-              style={[
-                styles.awardBox,
-                isGoodForPlayer ? styles.awardBoxGood : styles.awardBoxBad,
-              ]}
-            >
-              <Text style={styles.awardText}>
-                {t.scoreAdded(
-                  scoredTeamName,
-                  summary.scoreAwarded,
-                  summary.scoringMode
-                )}
-              </Text>
-            </View>
-          )}
-
-          {summary.eggsCarriedNext > 0 && (
-            <View style={styles.eggsNotice}>
-              <Text style={styles.eggsNoticeText}>
-                {t.eggsCarriedText(summary.eggsCarriedNext)}
-              </Text>
-            </View>
-          )}
-
-          {/* Session Games Won Strip */}
-          <View style={styles.winsBanner}>
-            <Text style={styles.winsBannerText}>
-              🏆 {t.gamesWonLabel}: {t.teamYou} {state.teamAGamesWon} :{' '}
-              {state.teamBGamesWon} {t.teamOpponents}
+              {title}
             </Text>
-          </View>
 
-          {/* Current Game Progress Bars (0..12) */}
-          <View style={styles.barsSection}>
-            <View style={styles.barGroup}>
-              <View style={styles.barHeader}>
-                <Text style={styles.barLabel}>
-                  {t.teamYou} ({t.scoreLabel[summary.scoringMode]})
-                </Text>
-                <Text style={styles.barValue}>
-                  {state.teamAScore} / {limit}
+            {isGameOver && (
+              <Text style={styles.matchDesc}>
+                {playerWonGame
+                  ? t.gameOverWinDesc(summary.scoringMode)
+                  : t.gameOverLoseDesc(summary.scoringMode)}
+              </Text>
+            )}
+
+            {/* Special Game-End Badges: «С хвостами» (14+) and «Тухлые яйца» (60:60) */}
+            {isGameOver && summary.wonWithTails && gameWinnerName && (
+              <View style={styles.specialTailsPill}>
+                <Text style={styles.specialTailsText}>
+                  🐐 {t.wonWithTailsBadge(gameWinnerName)}
                 </Text>
               </View>
-              <View style={styles.barTrack}>
-                <View
-                  style={[
-                    styles.barFill,
-                    { width: `${teamAFill}%`, backgroundColor: PALETTE.teamABadge },
-                  ]}
-                />
+            )}
+
+            {isGameOver && rottenLoserName && (
+              <View style={styles.specialRottenPill}>
+                <Text style={styles.specialRottenText}>
+                  🥚 {t.rottenEggsBadge(rottenLoserName)}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.reasonPill}>
+              <Text style={styles.reasonText}>{reasonLabels[summary.reason]}</Text>
+            </View>
+
+            {/* Points & Tricks Comparison */}
+            <View style={styles.scoreRow}>
+              <View style={styles.scoreCol}>
+                <Text style={styles.colTeam}>{t.teamYou}</Text>
+                <Text style={styles.colBig}>{summary.teamAPoints}</Text>
+                <Text style={styles.colSub}>
+                  {t.tricks}: {summary.teamATricks}
+                </Text>
+              </View>
+              <View style={styles.divider} />
+              <View style={styles.scoreCol}>
+                <Text style={styles.colTeam}>{t.teamOpponents}</Text>
+                <Text style={styles.colBig}>{summary.teamBPoints}</Text>
+                <Text style={styles.colSub}>
+                  {t.tricks}: {summary.teamBTricks}
+                </Text>
               </View>
             </View>
 
-            <View style={styles.barGroup}>
-              <View style={styles.barHeader}>
-                <Text style={styles.barLabel}>
-                  {t.teamOpponents} ({t.scoreLabel[summary.scoringMode]})
-                </Text>
-                <Text style={styles.barValue}>
-                  {state.teamBScore} / {limit}
+            {dryWinnerName && (
+              <View
+                style={[
+                  styles.awardBox,
+                  summary.dryKozelWinner === 'A'
+                    ? styles.awardBoxGood
+                    : styles.awardBoxBad,
+                ]}
+              >
+                <Text style={styles.awardText}>
+                  {t.dryKozelAwardText(dryWinnerName)}
                 </Text>
               </View>
-              <View style={styles.barTrack}>
-                <View
-                  style={[
-                    styles.barFill,
-                    { width: `${teamBFill}%`, backgroundColor: PALETTE.teamBBadge },
-                  ]}
-                />
+            )}
+
+            {scoredTeamName && summary.scoreAwarded > 0 && (
+              <View
+                style={[
+                  styles.awardBox,
+                  isGoodForPlayer ? styles.awardBoxGood : styles.awardBoxBad,
+                ]}
+              >
+                <Text style={styles.awardText}>
+                  {t.scoreAdded(
+                    scoredTeamName,
+                    summary.scoreAwarded,
+                    summary.scoringMode
+                  )}
+                </Text>
+              </View>
+            )}
+
+            {summary.eggsCarriedNext > 0 && (
+              <View style={styles.eggsNotice}>
+                <Text style={styles.eggsNoticeText}>
+                  {t.eggsCarriedText(summary.eggsCarriedNext)}
+                </Text>
+              </View>
+            )}
+
+            {/* Session Games Won Strip */}
+            <View style={styles.winsBanner}>
+              <Text style={styles.winsBannerText}>
+                🏆 {t.gamesWonLabel}: {t.teamYou} {state.teamAGamesWon} :{' '}
+                {state.teamBGamesWon} {t.teamOpponents}
+              </Text>
+            </View>
+
+            {/* Current Game Progress Bars (0..12+) */}
+            <View style={styles.barsSection}>
+              <View style={styles.barGroup}>
+                <View style={styles.barHeader}>
+                  <Text style={styles.barLabel}>
+                    {t.teamYou} ({t.scoreLabel[summary.scoringMode]})
+                  </Text>
+                  <Text style={styles.barValue}>
+                    {state.teamAScore} / {limit}
+                  </Text>
+                </View>
+                <View style={styles.barTrack}>
+                  <View
+                    style={[
+                      styles.barFill,
+                      { width: `${teamAFill}%`, backgroundColor: PALETTE.teamABadge },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.barGroup}>
+                <View style={styles.barHeader}>
+                  <Text style={styles.barLabel}>
+                    {t.teamOpponents} ({t.scoreLabel[summary.scoringMode]})
+                  </Text>
+                  <Text style={styles.barValue}>
+                    {state.teamBScore} / {limit}
+                  </Text>
+                </View>
+                <View style={styles.barTrack}>
+                  <View
+                    style={[
+                      styles.barFill,
+                      { width: `${teamBFill}%`, backgroundColor: PALETTE.teamBBadge },
+                    ]}
+                  />
+                </View>
               </View>
             </View>
-          </View>
+          </ScrollView>
 
           {/* Ask Continue Game OR End Game after every round */}
           <View style={styles.actionsRow}>
@@ -218,36 +309,98 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 12, 8, 0.78)',
+    backgroundColor: 'rgba(2, 12, 8, 0.8)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 18,
+    padding: 16,
   },
   card: {
     width: '100%',
     maxWidth: 430,
+    maxHeight: '90%',
     backgroundColor: PALETTE.surfacePanel,
     borderRadius: 22,
     borderWidth: 1,
-    borderColor: 'rgba(229, 185, 78, 0.3)',
-    padding: 20,
+    borderColor: 'rgba(229, 185, 78, 0.35)',
+    padding: 18,
+  },
+  scrollContent: {
     alignItems: 'center',
+    paddingBottom: 6,
+  },
+  artRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 10,
+    justifyContent: 'center',
+  },
+  artFrame: {
+    width: 122,
+    height: 122,
+    borderRadius: 61,
+    borderWidth: 2.5,
+    borderColor: PALETTE.gold,
+    overflow: 'hidden',
+    backgroundColor: PALETTE.feltDeep,
+  },
+  artFrameCompact: {
+    width: 102,
+    height: 102,
+    borderRadius: 51,
+  },
+  artImg: {
+    width: 122,
+    height: 122,
+  },
+  artImgCompact: {
+    width: 102,
+    height: 102,
   },
   title: {
     color: PALETTE.goldSoft,
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
     textAlign: 'center',
   },
   matchDesc: {
     color: PALETTE.textSecondary,
-    fontSize: 13.5,
+    fontSize: 13,
     textAlign: 'center',
-    marginTop: 6,
-    lineHeight: 19,
+    marginTop: 5,
+    lineHeight: 18,
+  },
+  specialTailsPill: {
+    marginTop: 9,
+    backgroundColor: 'rgba(229, 185, 78, 0.22)',
+    borderWidth: 1.5,
+    borderColor: PALETTE.gold,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  specialTailsText: {
+    color: PALETTE.goldSoft,
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  specialRottenPill: {
+    marginTop: 7,
+    backgroundColor: 'rgba(130, 170, 56, 0.22)',
+    borderWidth: 1.5,
+    borderColor: '#9CC64B',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  specialRottenText: {
+    color: '#D9F29B',
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   reasonPill: {
-    marginTop: 10,
+    marginTop: 9,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 10,
     paddingHorizontal: 12,
@@ -255,7 +408,7 @@ const styles = StyleSheet.create({
   },
   reasonText: {
     color: PALETTE.textPrimary,
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -263,10 +416,10 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 14,
+    marginTop: 12,
     backgroundColor: 'rgba(0, 0, 0, 0.25)',
     borderRadius: 14,
-    paddingVertical: 12,
+    paddingVertical: 11,
   },
   scoreCol: {
     flex: 1,
@@ -274,7 +427,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     width: 1,
-    height: 44,
+    height: 42,
     backgroundColor: PALETTE.surfaceBorder,
   },
   colTeam: {
@@ -284,17 +437,17 @@ const styles = StyleSheet.create({
   },
   colBig: {
     color: PALETTE.textPrimary,
-    fontSize: 28,
+    fontSize: 27,
     fontWeight: '900',
     marginVertical: 2,
   },
   colSub: {
     color: PALETTE.textMuted,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
   },
   awardBox: {
-    marginTop: 12,
+    marginTop: 10,
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 10,
@@ -302,7 +455,7 @@ const styles = StyleSheet.create({
   },
   awardBoxGood: {
     backgroundColor: 'rgba(34, 168, 107, 0.16)',
-    borderColor: PALETTE.teamABadge,
+    borderColor: '#22A86B',
   },
   awardBoxBad: {
     backgroundColor: 'rgba(224, 72, 72, 0.16)',
@@ -310,7 +463,7 @@ const styles = StyleSheet.create({
   },
   awardText: {
     color: PALETTE.textPrimary,
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '800',
     textAlign: 'center',
   },
@@ -328,7 +481,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   winsBanner: {
-    marginTop: 12,
+    marginTop: 10,
     backgroundColor: 'rgba(229, 185, 78, 0.14)',
     borderRadius: 10,
     borderWidth: 1,
@@ -345,8 +498,8 @@ const styles = StyleSheet.create({
   },
   barsSection: {
     width: '100%',
-    gap: 9,
-    marginTop: 12,
+    gap: 8,
+    marginTop: 10,
   },
   barGroup: {
     gap: 4,
@@ -380,7 +533,7 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     gap: 10,
-    marginTop: 16,
+    marginTop: 12,
   },
   secondaryBtn: {
     flex: 1,
@@ -393,7 +546,7 @@ const styles = StyleSheet.create({
   },
   secondaryBtnText: {
     color: PALETTE.textPrimary,
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '700',
   },
   ctaBtn: {
@@ -405,7 +558,7 @@ const styles = StyleSheet.create({
   },
   ctaText: {
     color: '#191204',
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '800',
   },
 });

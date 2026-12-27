@@ -1,8 +1,15 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { GameState } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE } from '../theme/layout';
+
+const ENDING_ART = {
+  tails: require('../../assets/endings/tails.jpg'),
+  rottenEggs: require('../../assets/endings/rotten_eggs.jpg'),
+  victory: require('../../assets/endings/victory.jpg'),
+  kozelLoss: require('../../assets/endings/kozel_loss.jpg'),
+};
 
 interface SessionEndModalProps {
   visible: boolean;
@@ -24,6 +31,7 @@ export const SessionEndModal: React.FC<SessionEndModalProps> = ({
   const bWins = state.teamBGamesWon;
   const scoringMode = state.settings.scoringMode;
   const limit = state.settings.matchScoreLimit;
+  const lastSummary = state.lastRoundSummary;
 
   let outcome: 'win' | 'lose' | 'tie' = 'tie';
   if (aWins > bWins) {
@@ -31,7 +39,6 @@ export const SessionEndModal: React.FC<SessionEndModalProps> = ({
   } else if (bWins > aWins) {
     outcome = 'lose';
   } else if (state.teamAScore !== state.teamBScore) {
-    // Tie-break by current game progress if 0:0 or equal wins
     const aAhead =
       scoringMode === 'win'
         ? state.teamAScore > state.teamBScore
@@ -53,13 +60,25 @@ export const SessionEndModal: React.FC<SessionEndModalProps> = ({
         ? t.sessionEndLoseSubtitle
         : t.sessionEndTieSubtitle;
 
-  const emblem = outcome === 'win' ? '🏆' : outcome === 'tie' ? '🤝' : '🐐';
+  let artSource = ENDING_ART.victory;
+  if (lastSummary?.rottenEggsTeam && outcome === 'lose') {
+    artSource = ENDING_ART.rottenEggs;
+  } else if (lastSummary?.wonWithTails && outcome === 'win') {
+    artSource = ENDING_ART.tails;
+  } else if (outcome === 'lose') {
+    artSource = ENDING_ART.kozelLoss;
+  } else {
+    artSource = ENDING_ART.victory;
+  }
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onResume}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text style={styles.emblem}>{emblem}</Text>
+          <View style={styles.artFrame}>
+            <Image source={artSource} style={styles.artImg} resizeMode="cover" />
+          </View>
+
           <Text
             style={[
               styles.title,
@@ -129,13 +148,23 @@ const styles = StyleSheet.create({
     padding: 22,
     alignItems: 'center',
   },
-  emblem: {
-    fontSize: 48,
-    marginBottom: 6,
+  artFrame: {
+    width: 132,
+    height: 132,
+    borderRadius: 66,
+    borderWidth: 2.5,
+    borderColor: PALETTE.gold,
+    overflow: 'hidden',
+    marginBottom: 12,
+    backgroundColor: PALETTE.feltDeep,
+  },
+  artImg: {
+    width: 132,
+    height: 132,
   },
   title: {
     color: PALETTE.goldSoft,
-    fontSize: 23,
+    fontSize: 22,
     fontWeight: '900',
     textAlign: 'center',
   },
@@ -152,7 +181,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.7,
-    marginTop: 18,
+    marginTop: 16,
     marginBottom: 8,
   },
   bigScoreBox: {
@@ -206,7 +235,7 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     gap: 10,
-    marginTop: 20,
+    marginTop: 18,
   },
   secondaryBtn: {
     flex: 1,

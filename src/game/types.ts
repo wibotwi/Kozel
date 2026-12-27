@@ -121,6 +121,10 @@ export interface RoundSummary {
   eggsCarriedNext: number;
   /** Set if the current 0..12 game reached 12 and ended */
   gameWinner: Team | null;
+  /** True if the winning/losing decisive score reached 14+ points («с хвостами») */
+  wonWithTails: boolean;
+  /** Set to the losing team if any 60:60 Eggs round occurred during this game («тухлые яйца») */
+  rottenEggsTeam: Team | null;
 }
 
 export interface RevealedTableCard {
@@ -192,13 +196,15 @@ export interface GameState {
   teamBRoundPoints: number;
   teamATricks: number;
   teamBTricks: number;
-  /** Current game score (0..12): penalty points in `penalty` mode, win points in `win` mode */
+  /** Current game score (0..12+): penalty points in `penalty` mode, win points in `win` mode */
   teamAScore: number;
   teamBScore: number;
   /** Cumulative games won across the entire session (includes Сухой козёл wins!) */
   teamAGamesWon: number;
   teamBGamesWon: number;
   pendingEggsBonus: number;
+  /** True if any 60:60 round occurred during the current game (awards «тухлые яйца» to the game loser) */
+  hadEggsInCurrentGame: boolean;
   lastRoundWinnerTeam: Team | null;
   lastRoundSummary: RoundSummary | null;
   settings: GameSettings;

@@ -54,6 +54,8 @@ export interface Translations {
   reasonQueenCaught: (topMode: TopTrumpMode) => string;
   scoreAdded: (teamName: string, amount: number, mode: ScoringMode) => string;
   dryKozelAwardText: (winnerName: string) => string;
+  wonWithTailsBadge: (winnerName: string) => string;
+  rottenEggsBadge: (loserName: string) => string;
   eggsCarriedText: (bonus: number) => string;
 
   // Final Session Congrats Modal
@@ -178,8 +180,8 @@ export interface Translations {
 export const TRANSLATIONS: Record<Language, Translations> = {
   ru: {
     appTitle: 'Козёл',
-    teamYou: 'Ваша пара',
-    teamOpponents: 'Соперники',
+    teamYou: 'Красные',
+    teamOpponents: 'Чёрные',
     seatNames: {
       0: 'Вы',
       1: 'Иван',
@@ -220,16 +222,16 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     close: 'Закрыть',
 
     roundOverTitle: 'Итоги кона',
-    gameOverWinTitle: 'Игра выиграна!',
-    gameOverLoseTitle: 'Вы — Козёл!',
+    gameOverWinTitle: 'Красные победили!',
+    gameOverLoseTitle: 'Красные — Козлы!',
     gameOverWinDesc: (mode) =>
       mode === 'win'
-        ? 'Ваша пара первой набрала 12 очков победы (+1 победа в серии)!'
-        : 'Соперники набрали 12 штрафных очков (+1 победа вашей паре)!',
+        ? 'Красные первыми набрали 12 очков победы (+1 победа в серии)!'
+        : 'Чёрные набрали 12 штрафных очков (+1 победа Красным)!',
     gameOverLoseDesc: (mode) =>
       mode === 'win'
-        ? 'Соперники первыми набрали 12 очков победы.'
-        : 'Ваша пара набрала 12 штрафных очков и проиграла эту игру.',
+        ? 'Чёрные первыми набрали 12 очков победы.'
+        : 'Красные набрали 12 штрафных очков и проиграли эту игру.',
     reasonNormal: 'Обычный результат (> 60 очков)',
     reasonUnder30: 'Разгром — соперник не вышел из 30 (×2)',
     reasonShutout: 'Всухую — 0 очков у проигравших (+6)!',
@@ -243,15 +245,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         : `${teamName}: +${amount} штр.`,
     dryKozelAwardText: (winnerName) =>
       `🏆 Сухой козёл! ${winnerName}: +1 победа в серии (в текущую игру +0 очков)`,
+    wonWithTailsBadge: (winnerName) =>
+      `Победа с хвостами! (${winnerName}, 14+ очк.)`,
+    rottenEggsBadge: (loserName) =>
+      `Тухлые яйца команде «${loserName}»!`,
     eggsCarriedText: (bonus) =>
       `На следующий кон перенесено +${bonus} («Яйца»)`,
 
-    sessionEndWinTitle: 'Поздравляем с победой!',
+    sessionEndWinTitle: 'Поздравляем! Красные победили!',
     sessionEndLoseTitle: 'Серия завершена',
     sessionEndTieTitle: 'Боевая ничья!',
-    sessionEndWinSubtitle: 'Отличная командная игра — ваша пара одержала победу!',
-    sessionEndLoseSubtitle: 'Соперники оказались впереди в этой серии. Готовы к реваншу?',
-    sessionEndTieSubtitle: 'Обе пары показали равный счёт по победам!',
+    sessionEndWinSubtitle: 'Отличная командная игра — Красные выиграли эту серию!',
+    sessionEndLoseSubtitle: 'Чёрные оказались впереди в этой серии. Готовы к реваншу?',
+    sessionEndTieSubtitle: 'Красные и Чёрные сыграли вничью по победам!',
     sessionGamesWonHeader: 'Итоговый счёт (победы в играх)',
     sessionCurrentGameHeader: 'Текущая игра',
     sessionRoundsPlayed: (n) => `Сыграно конов: ${n}`,
@@ -429,8 +435,8 @@ export const TRANSLATIONS: Record<Language, Translations> = {
   },
   en: {
     appTitle: 'Kozel',
-    teamYou: 'Your Team',
-    teamOpponents: 'Opponents',
+    teamYou: 'Reds',
+    teamOpponents: 'Blacks',
     seatNames: {
       0: 'You',
       1: 'Ivan',
@@ -471,16 +477,16 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     close: 'Close',
 
     roundOverTitle: 'Round Summary',
-    gameOverWinTitle: 'Game Won!',
-    gameOverLoseTitle: 'You are the Kozel!',
+    gameOverWinTitle: 'Reds Won the Game!',
+    gameOverLoseTitle: 'Reds Are the Kozel!',
     gameOverWinDesc: (mode) =>
       mode === 'win'
-        ? 'Your team reached 12 win points first (+1 game win)!'
-        : 'Opponents reached 12 penalty points (+1 game win for your team)!',
+        ? 'Reds reached 12 win points first (+1 game win)!'
+        : 'Blacks reached 12 penalty points (+1 game win for Reds)!',
     gameOverLoseDesc: (mode) =>
       mode === 'win'
-        ? 'Opponents reached 12 win points first.'
-        : 'Your team reached 12 penalty points and lost this game.',
+        ? 'Blacks reached 12 win points first.'
+        : 'Reds reached 12 penalty points and lost this game.',
     reasonNormal: 'Standard round (> 60 pts)',
     reasonUnder30: 'Under 30 threshold (×2)',
     reasonShutout: 'Shutout — 0 points (+6 pts)!',
@@ -494,14 +500,18 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         : `${teamName}: +${amount} pen.`,
     dryKozelAwardText: (winnerName) =>
       `🏆 Dry Kozel! ${winnerName}: +1 Game Win (0 pts added to current game)`,
+    wonWithTailsBadge: (winnerName) =>
+      `Win with Tails! (${winnerName}, 14+ pts)`,
+    rottenEggsBadge: (loserName) =>
+      `Rotten Eggs for ${loserName}!`,
     eggsCarriedText: (bonus) => `+${bonus} Eggs bonus carries over to next round`,
 
-    sessionEndWinTitle: 'Congratulations! You Won!',
+    sessionEndWinTitle: 'Congratulations! Reds Won!',
     sessionEndLoseTitle: 'Session Complete',
     sessionEndTieTitle: 'It’s a Tie!',
-    sessionEndWinSubtitle: 'Great teamwork — your team finished ahead on game wins!',
-    sessionEndLoseSubtitle: 'Opponents finished ahead this session. Ready for a rematch?',
-    sessionEndTieSubtitle: 'Both teams finished even on game wins!',
+    sessionEndWinSubtitle: 'Great teamwork — Reds finished ahead on game wins!',
+    sessionEndLoseSubtitle: 'Blacks finished ahead this session. Ready for a rematch?',
+    sessionEndTieSubtitle: 'Reds and Blacks finished even on game wins!',
     sessionGamesWonHeader: 'Final Score (Games Won)',
     sessionCurrentGameHeader: 'Current Game Progress',
     sessionRoundsPlayed: (n) => `Total rounds played: ${n}`,

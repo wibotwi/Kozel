@@ -257,6 +257,50 @@ describe('Penalty vs Win scoring, exact 30/90 & Dry Kozel (Сухой козёл
     expect(penFinish.summary.gameWinner).toBe('A');
     expect(penFinish.nextTeamAGamesWon).toBe(2);
     expect(penFinish.nextTeamBGamesWon).toBe(2);
+    expect(penFinish.summary.wonWithTails).toBe(false);
+    expect(penFinish.summary.rottenEggsTeam).toBeNull();
+  });
+
+  it('triggers Win with Tails («с хвостами») at 14+ pts and Rotten Eggs («тухлые яйца») if a 60:60 occurred', () => {
+    // Round 1: 60:60 tie sets hadEggsInCurrentGame = true
+    const tie = evaluateRoundOutcome({
+      roundNumber: 1,
+      teamAPoints: 60,
+      teamBPoints: 60,
+      teamATricks: 4,
+      teamBTricks: 4,
+      teamAScore: 8,
+      teamBScore: 10,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      hadEggsInCurrentGame: false,
+      matchScoreLimit: 12,
+      scoringMode: 'penalty',
+    });
+    expect(tie.nextHadEggsInCurrentGame).toBe(true);
+    expect(tie.nextPendingEggsBonus).toBe(2);
+
+    // Round 2: Team B loses (<60 = +2, plus +2 eggs = +4 -> 10 + 4 = 14 penalty pts!)
+    const finish = evaluateRoundOutcome({
+      roundNumber: 2,
+      teamAPoints: 70,
+      teamBPoints: 50,
+      teamATricks: 5,
+      teamBTricks: 3,
+      teamAScore: tie.nextTeamAScore,
+      teamBScore: tie.nextTeamBScore,
+      teamAGamesWon: tie.nextTeamAGamesWon,
+      teamBGamesWon: tie.nextTeamBGamesWon,
+      pendingEggsBonus: tie.nextPendingEggsBonus,
+      hadEggsInCurrentGame: tie.nextHadEggsInCurrentGame,
+      matchScoreLimit: 12,
+      scoringMode: 'penalty',
+    });
+    expect(finish.nextTeamBScore).toBe(14);
+    expect(finish.summary.gameWinner).toBe('A');
+    expect(finish.summary.wonWithTails).toBe(true);
+    expect(finish.summary.rottenEggsTeam).toBe('B');
   });
 });
 

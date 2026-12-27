@@ -113,7 +113,7 @@ export const PALETTE = {
   cardBorder: '#D8D2C5',
   cardRed: '#C82832',
   cardBlack: '#181E24',
-  teamABadge: '#22A86B',
-  teamBBadge: '#D96B43',
+  teamABadge: '#D9434F',
+  teamBBadge: '#7D8D9C',
   danger: '#E04848',
 };

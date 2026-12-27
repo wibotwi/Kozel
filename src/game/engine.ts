@@ -93,6 +93,7 @@ export function createNewMatch(
     teamAGamesWon: carrySession?.teamAGamesWon ?? 0,
     teamBGamesWon: carrySession?.teamBGamesWon ?? 0,
     pendingEggsBonus: 0,
+    hadEggsInCurrentGame: false,
     lastRoundWinnerTeam: null,
     lastRoundSummary: null,
     settings: mergedSettings,
@@ -845,6 +846,7 @@ export function collectCompletedTrick(state: GameState): GameState {
       teamAGamesWon: state.teamAGamesWon,
       teamBGamesWon: state.teamBGamesWon,
       pendingEggsBonus: state.pendingEggsBonus,
+      hadEggsInCurrentGame: state.hadEggsInCurrentGame,
       matchScoreLimit: state.settings.matchScoreLimit,
       scoringMode: state.settings.scoringMode,
       shutoutRule: state.settings.shutoutRule,
@@ -868,6 +870,7 @@ export function collectCompletedTrick(state: GameState): GameState {
       teamAGamesWon: outcome.nextTeamAGamesWon,
       teamBGamesWon: outcome.nextTeamBGamesWon,
       pendingEggsBonus: outcome.nextPendingEggsBonus,
+      hadEggsInCurrentGame: outcome.nextHadEggsInCurrentGame,
       lastRoundWinnerTeam: winnerTeam,
       lastRoundSummary: outcome.summary,
     };

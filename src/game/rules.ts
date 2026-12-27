@@ -499,6 +499,7 @@ export function evaluateRoundOutcome(params: {
   teamAGamesWon: number;
   teamBGamesWon: number;
   pendingEggsBonus: number;
+  hadEggsInCurrentGame?: boolean;
   matchScoreLimit: number;
   scoringMode?: ScoringMode;
   shutoutRule?: ShutoutRule;
@@ -511,6 +512,7 @@ export function evaluateRoundOutcome(params: {
   nextTeamAGamesWon: number;
   nextTeamBGamesWon: number;
   nextPendingEggsBonus: number;
+  nextHadEggsInCurrentGame: boolean;
 } {
   const {
     roundNumber,
@@ -523,6 +525,7 @@ export function evaluateRoundOutcome(params: {
     teamAGamesWon,
     teamBGamesWon,
     pendingEggsBonus,
+    hadEggsInCurrentGame = false,
     matchScoreLimit,
     scoringMode = 'penalty',
     shutoutRule = 'sixPoints',
@@ -538,6 +541,7 @@ export function evaluateRoundOutcome(params: {
   let eggsApplied = 0;
   let nextPendingEggsBonus = pendingEggsBonus;
   let dryKozelWinner: Team | null = null;
+  let nextHadEggsInCurrentGame = hadEggsInCurrentGame;
 
   if (caughtQueenTeam) {
     reason = 'queenCaught';
@@ -555,6 +559,7 @@ export function evaluateRoundOutcome(params: {
     basePoints = 0;
     eggsApplied = 0;
     nextPendingEggsBonus = pendingEggsBonus + 2;
+    nextHadEggsInCurrentGame = true;
   } else {
     loserTeam = teamAPoints < teamBPoints ? 'A' : 'B';
     roundWinnerTeam = loserTeam === 'A' ? 'B' : 'A';
@@ -566,13 +571,11 @@ export function evaluateRoundOutcome(params: {
       even30Rule === 'penalty4' ? loserPoints <= 30 : loserPoints < 30;
 
     if (isNoPoints && shutoutRule === 'dryKozel') {
-      // Сухой козёл: +1 game win immediately, 0 pts added to current game, current game continues!
       reason = 'dryKozel';
       dryKozelWinner = roundWinnerTeam;
       scoredTeam = null;
       basePoints = 0;
       eggsApplied = 0;
-      // Preserve any pending eggs for the continuing game
       nextPendingEggsBonus = pendingEggsBonus;
     } else if (isNoPoints) {
       reason = 'shutout';
@@ -602,19 +605,34 @@ export function evaluateRoundOutcome(params: {
     scoredTeam === 'B' ? teamBScore + scoreAwarded : teamBScore;
 
   let gameWinner: Team | null = null;
+  let decisiveScore = 0;
   if (scoringMode === 'penalty') {
     if (nextTeamAScore >= matchScoreLimit) {
       gameWinner = 'B';
+      decisiveScore = nextTeamAScore;
     } else if (nextTeamBScore >= matchScoreLimit) {
       gameWinner = 'A';
+      decisiveScore = nextTeamBScore;
     }
   } else {
     if (nextTeamAScore >= matchScoreLimit) {
       gameWinner = 'A';
+      decisiveScore = nextTeamAScore;
     } else if (nextTeamBScore >= matchScoreLimit) {
       gameWinner = 'B';
+      decisiveScore = nextTeamBScore;
     }
   }
+
+  // Win with tails («с хвостами»): decisive finishing score reaches 14+ points
+  const wonWithTails = gameWinner !== null && decisiveScore >= matchScoreLimit + 2;
+  // Rotten eggs («тухлые яйца»): losing team receives rotten eggs if any 60:60 occurred during this game
+  const rottenEggsTeam: Team | null =
+    gameWinner !== null && nextHadEggsInCurrentGame
+      ? gameWinner === 'A'
+        ? 'B'
+        : 'A'
+      : null;
 
   let nextTeamAGamesWon = teamAGamesWon;
   let nextTeamBGamesWon = teamBGamesWon;
@@ -640,11 +658,14 @@ export function evaluateRoundOutcome(params: {
       eggsApplied,
       eggsCarriedNext: nextPendingEggsBonus,
       gameWinner,
+      wonWithTails,
+      rottenEggsTeam,
     },
     nextTeamAScore,
     nextTeamBScore,
     nextTeamAGamesWon,
     nextTeamBGamesWon,
     nextPendingEggsBonus,
+    nextHadEggsInCurrentGame,
   };
 }
