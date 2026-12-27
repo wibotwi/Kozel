@@ -7,44 +7,59 @@ import { PALETTE } from '../theme/layout';
 interface RoundSummaryModalProps {
   state: GameState;
   onContinue: () => void;
+  onEndGame: () => void;
 }
 
 export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
   state,
   onContinue,
+  onEndGame,
 }) => {
-  const visible = state.phase === 'roundOver' || state.phase === 'matchOver';
+  const visible = state.phase === 'roundOver' || state.phase === 'gameOver';
   const summary = state.lastRoundSummary;
   if (!visible || !summary) return null;
 
   const t = TRANSLATIONS[state.settings.language];
-  const limit = state.settings.matchPenaltyLimit;
-  const isMatchOver = state.phase === 'matchOver';
-  const playerWonMatch = summary.matchWinner === 'A';
+  const limit = state.settings.matchScoreLimit;
+  const isGameOver = state.phase === 'gameOver';
+  const playerWonGame = summary.gameWinner === 'A';
 
   const reasonLabels: Record<RoundEndReason, string> = {
     normal: t.reasonNormal,
     under30: t.reasonUnder30,
     shutout: t.reasonShutout,
+    dryKozel: t.reasonDryKozel,
     eggs: t.reasonEggs,
     queenCaught: t.reasonQueenCaught(state.roundTopTrumpMode),
   };
 
-  const title = isMatchOver
-    ? playerWonMatch
-      ? t.matchOverWinTitle
-      : t.matchOverLoseTitle
+  const title = isGameOver
+    ? playerWonGame
+      ? t.gameOverWinTitle
+      : t.gameOverLoseTitle
     : `${t.roundOverTitle} #${summary.roundNumber}`;
 
-  const loserName =
-    summary.loserTeam === 'A'
+  const scoredTeamName =
+    summary.scoredTeam === 'A'
       ? t.teamYou
-      : summary.loserTeam === 'B'
+      : summary.scoredTeam === 'B'
         ? t.teamOpponents
         : null;
 
-  const teamAFill = Math.min(100, Math.round((state.teamAPenalty / limit) * 100));
-  const teamBFill = Math.min(100, Math.round((state.teamBPenalty / limit) * 100));
+  const dryWinnerName =
+    summary.dryKozelWinner === 'A'
+      ? t.teamYou
+      : summary.dryKozelWinner === 'B'
+        ? t.teamOpponents
+        : null;
+
+  const isGoodForPlayer =
+    summary.scoringMode === 'win'
+      ? summary.scoredTeam === 'A'
+      : summary.scoredTeam === 'B';
+
+  const teamAFill = Math.min(100, Math.round((state.teamAScore / limit) * 100));
+  const teamBFill = Math.min(100, Math.round((state.teamBScore / limit) * 100));
 
   return (
     <Modal visible transparent animationType="fade">
@@ -53,17 +68,19 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
           <Text
             style={[
               styles.title,
-              isMatchOver && {
-                color: playerWonMatch ? PALETTE.goldSoft : '#FF8A8A',
+              isGameOver && {
+                color: playerWonGame ? PALETTE.goldSoft : '#FF8A8A',
               },
             ]}
           >
             {title}
           </Text>
 
-          {isMatchOver && (
+          {isGameOver && (
             <Text style={styles.matchDesc}>
-              {playerWonMatch ? t.matchOverWinDesc : t.matchOverLoseDesc}
+              {playerWonGame
+                ? t.gameOverWinDesc(summary.scoringMode)
+                : t.gameOverLoseDesc(summary.scoringMode)}
             </Text>
           )}
 
@@ -90,16 +107,36 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
             </View>
           </View>
 
-          {/* Penalty Award */}
-          {loserName && summary.penaltyAwarded > 0 && (
+          {/* Dry Kozel special award */}
+          {dryWinnerName && (
             <View
               style={[
                 styles.awardBox,
-                summary.loserTeam === 'A' ? styles.awardBoxBad : styles.awardBoxGood,
+                summary.dryKozelWinner === 'A'
+                  ? styles.awardBoxGood
+                  : styles.awardBoxBad,
               ]}
             >
               <Text style={styles.awardText}>
-                {t.penaltyAdded(loserName, summary.penaltyAwarded)}
+                {t.dryKozelAwardText(dryWinnerName)}
+              </Text>
+            </View>
+          )}
+
+          {/* Regular Score Award */}
+          {scoredTeamName && summary.scoreAwarded > 0 && (
+            <View
+              style={[
+                styles.awardBox,
+                isGoodForPlayer ? styles.awardBoxGood : styles.awardBoxBad,
+              ]}
+            >
+              <Text style={styles.awardText}>
+                {t.scoreAdded(
+                  scoredTeamName,
+                  summary.scoreAwarded,
+                  summary.scoringMode
+                )}
               </Text>
             </View>
           )}
@@ -112,13 +149,23 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
             </View>
           )}
 
-          {/* Match Penalty Progress Bars */}
+          {/* Session Games Won Strip */}
+          <View style={styles.winsBanner}>
+            <Text style={styles.winsBannerText}>
+              🏆 {t.gamesWonLabel}: {t.teamYou} {state.teamAGamesWon} :{' '}
+              {state.teamBGamesWon} {t.teamOpponents}
+            </Text>
+          </View>
+
+          {/* Current Game Progress Bars (0..12) */}
           <View style={styles.barsSection}>
             <View style={styles.barGroup}>
               <View style={styles.barHeader}>
-                <Text style={styles.barLabel}>{t.teamYou}</Text>
+                <Text style={styles.barLabel}>
+                  {t.teamYou} ({t.scoreLabel[summary.scoringMode]})
+                </Text>
                 <Text style={styles.barValue}>
-                  {state.teamAPenalty} / {limit}
+                  {state.teamAScore} / {limit}
                 </Text>
               </View>
               <View style={styles.barTrack}>
@@ -133,9 +180,11 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
 
             <View style={styles.barGroup}>
               <View style={styles.barHeader}>
-                <Text style={styles.barLabel}>{t.teamOpponents}</Text>
+                <Text style={styles.barLabel}>
+                  {t.teamOpponents} ({t.scoreLabel[summary.scoringMode]})
+                </Text>
                 <Text style={styles.barValue}>
-                  {state.teamBPenalty} / {limit}
+                  {state.teamBScore} / {limit}
                 </Text>
               </View>
               <View style={styles.barTrack}>
@@ -149,11 +198,17 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
             </View>
           </View>
 
-          <Pressable onPress={onContinue} style={styles.ctaBtn}>
-            <Text style={styles.ctaText}>
-              {isMatchOver ? t.playAgain : t.nextRound}
-            </Text>
-          </Pressable>
+          {/* Ask Continue Game OR End Game after every round */}
+          <View style={styles.actionsRow}>
+            <Pressable onPress={onEndGame} style={styles.secondaryBtn}>
+              <Text style={styles.secondaryBtnText}>{t.endThisGameBtn}</Text>
+            </Pressable>
+            <Pressable onPress={onContinue} style={styles.ctaBtn}>
+              <Text style={styles.ctaText}>
+                {isGameOver ? t.nextGameBtn : t.continueGameBtn}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </Modal>
@@ -170,7 +225,7 @@ const styles = StyleSheet.create({
   },
   card: {
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 430,
     backgroundColor: PALETTE.surfacePanel,
     borderRadius: 22,
     borderWidth: 1,
@@ -192,7 +247,7 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   reasonPill: {
-    marginTop: 12,
+    marginTop: 10,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 10,
     paddingHorizontal: 12,
@@ -208,10 +263,10 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 16,
+    marginTop: 14,
     backgroundColor: 'rgba(0, 0, 0, 0.25)',
     borderRadius: 14,
-    paddingVertical: 14,
+    paddingVertical: 12,
   },
   scoreCol: {
     flex: 1,
@@ -219,7 +274,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     width: 1,
-    height: 46,
+    height: 44,
     backgroundColor: PALETTE.surfaceBorder,
   },
   colTeam: {
@@ -229,7 +284,7 @@ const styles = StyleSheet.create({
   },
   colBig: {
     color: PALETTE.textPrimary,
-    fontSize: 30,
+    fontSize: 28,
     fontWeight: '900',
     marginVertical: 2,
   },
@@ -255,11 +310,12 @@ const styles = StyleSheet.create({
   },
   awardText: {
     color: PALETTE.textPrimary,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
+    textAlign: 'center',
   },
   eggsNotice: {
-    marginTop: 10,
+    marginTop: 8,
     backgroundColor: PALETTE.goldDim,
     borderRadius: 10,
     paddingHorizontal: 12,
@@ -267,14 +323,30 @@ const styles = StyleSheet.create({
   },
   eggsNoticeText: {
     color: PALETTE.goldSoft,
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '700',
     textAlign: 'center',
   },
+  winsBanner: {
+    marginTop: 12,
+    backgroundColor: 'rgba(229, 185, 78, 0.14)',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(229, 185, 78, 0.35)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    width: '100%',
+    alignItems: 'center',
+  },
+  winsBannerText: {
+    color: PALETTE.goldSoft,
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
   barsSection: {
     width: '100%',
-    gap: 10,
-    marginTop: 16,
+    gap: 9,
+    marginTop: 12,
   },
   barGroup: {
     gap: 4,
@@ -285,7 +357,7 @@ const styles = StyleSheet.create({
   },
   barLabel: {
     color: PALETTE.textSecondary,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
   },
   barValue: {
@@ -304,9 +376,28 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 4,
   },
-  ctaBtn: {
+  actionsRow: {
     width: '100%',
-    marginTop: 18,
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 16,
+  },
+  secondaryBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: PALETTE.surfaceBorder,
+  },
+  secondaryBtnText: {
+    color: PALETTE.textPrimary,
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  ctaBtn: {
+    flex: 1.3,
     backgroundColor: PALETTE.gold,
     borderRadius: 14,
     paddingVertical: 13,
@@ -314,7 +405,7 @@ const styles = StyleSheet.create({
   },
   ctaText: {
     color: '#191204',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
   },
 });

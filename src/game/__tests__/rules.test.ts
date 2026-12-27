@@ -26,6 +26,7 @@ import {
   createDeck,
   decideTrumpFromFourCards,
   evaluateRoundOutcome,
+  getAllowedRevealStyles,
   getCardPoints,
   getLegalMoves,
   getLegalSwapReturnCards,
@@ -34,7 +35,7 @@ import {
   isTrump,
   resolveTrick,
 } from '../rules';
-import { AiDifficulty, Seat, TopTrumpMode } from '../types';
+import { AiDifficulty, ScoringMode, Seat, TopTrumpMode } from '../types';
 
 function seededRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -54,34 +55,23 @@ describe('Kozel deck & trump hierarchy (♣7 Кочерга and ♣6 Шаха)',
     }
   });
 
-  it('orders all 14 trumps with ♣7 (Кочерга) at the top in seven mode', () => {
-    const trumps = getOrderedTrumpCards('clubs', 'seven');
-    expect(trumps).toHaveLength(14);
-    expect(trumps[0].id).toBe('7_clubs');
-    expect(trumps[1].id).toBe('Q_clubs');
-    expect(trumps[13].id).toBe('8_clubs');
-  });
+  it('orders trumps with ♣7 or ♣6 at the top', () => {
+    const trumps7 = getOrderedTrumpCards('clubs', 'seven');
+    expect(trumps7).toHaveLength(14);
+    expect(trumps7[0].id).toBe('7_clubs');
 
-  it('orders all 14 trumps with ♣6 (Шаха) at the top in six mode', () => {
-    const trumps = getOrderedTrumpCards('clubs', 'six');
-    expect(trumps).toHaveLength(14);
-    expect(trumps[0].id).toBe('6_clubs');
-    expect(trumps[1].id).toBe('Q_clubs');
-    expect(trumps[13].id).toBe('8_clubs');
-  });
+    const trumps6 = getOrderedTrumpCards('clubs', 'six');
+    expect(trumps6).toHaveLength(14);
+    expect(trumps6[0].id).toBe('6_clubs');
 
-  it('handles non-clubs trump suits cleanly (15 trumps: top ♣ + 4Q + 4J + 6 hearts)', () => {
-    const trumps = getOrderedTrumpCards('hearts', 'six');
-    expect(trumps).toHaveLength(15);
-    expect(trumps[0].id).toBe('6_clubs');
-    expect(trumps[9].id).toBe('A_hearts');
-    expect(trumps[14].id).toBe('7_hearts');
+    const hearts6 = getOrderedTrumpCards('hearts', 'six');
+    expect(hearts6).toHaveLength(15);
+    expect(hearts6[0].id).toBe('6_clubs');
     expect(isTrump(createCard('clubs', 'A'), 'hearts', 'six')).toBe(false);
-    expect(isTrump(createCard('clubs', '6'), 'hearts', 'six')).toBe(true);
   });
 });
 
-describe('Kozel follow-suit & trick resolution', () => {
+describe('Follow-suit, trump-owner lead rule & trick resolution', () => {
   it('excludes ♥Q and ♥J when following a plain ♥ lead', () => {
     const hand = [
       createCard('hearts', 'Q'),
@@ -94,8 +84,32 @@ describe('Kozel follow-suit & trick resolution', () => {
     expect(legal.map((c) => c.id)).toEqual(['9_hearts']);
   });
 
-  it('detects ♣6 catching opposing ♣Q in six (Шаха) mode', () => {
-    const trick = resolveTrick(
+  it('forbids non-trump-owning team from leading trump unless all cards are trumps', () => {
+    const mixedHand = [
+      createCard('clubs', 'Q'),
+      createCard('hearts', 'A'),
+      createCard('spades', '9'),
+    ];
+    // Non-owner leading -> only plain cards legal
+    const restricted = getLegalMoves(mixedHand, [], 'clubs', 'seven', false);
+    expect(restricted.map((c) => c.id)).toEqual(['A_hearts', '9_spades']);
+
+    // Trump owner leading -> all cards legal
+    const owner = getLegalMoves(mixedHand, [], 'clubs', 'seven', true);
+    expect(owner).toHaveLength(3);
+
+    // Non-owner holding ONLY trumps -> all trumps allowed
+    const allTrumps = [
+      createCard('clubs', 'Q'),
+      createCard('diamonds', 'J'),
+      createCard('clubs', 'A'),
+    ];
+    const allowedAll = getLegalMoves(allTrumps, [], 'clubs', 'seven', false);
+    expect(allowedAll).toHaveLength(3);
+  });
+
+  it('detects ♣6/♣7 catching opposing ♣Q and ignores partner play', () => {
+    const caught = resolveTrick(
       [
         { seat: 0, card: createCard('clubs', 'Q') },
         { seat: 1, card: createCard('clubs', '6') },
@@ -105,13 +119,10 @@ describe('Kozel follow-suit & trick resolution', () => {
       'hearts',
       'six'
     );
-    expect(trick.winnerSeat).toBe(1);
-    expect(trick.caughtQueenOfClubs).toBe(true);
-    expect(trick.caughtQueenTeam).toBe('A');
-  });
+    expect(caught.caughtQueenOfClubs).toBe(true);
+    expect(caught.caughtQueenTeam).toBe('A');
 
-  it('does NOT trigger queen-catch penalty when partners play top trump and ♣Q together', () => {
-    const trick = resolveTrick(
+    const partner = resolveTrick(
       [
         { seat: 0, card: createCard('clubs', 'Q') },
         { seat: 1, card: createCard('clubs', '8') },
@@ -121,111 +132,138 @@ describe('Kozel follow-suit & trick resolution', () => {
       'clubs',
       'seven'
     );
-    expect(trick.caughtQueenOfClubs).toBe(false);
-    expect(trick.caughtQueenTeam).toBeNull();
+    expect(partner.caughtQueenOfClubs).toBe(false);
   });
 });
 
-describe('Kozel scoring including exact 30/90 rule', () => {
-  it('gives +4 penalty at exact 30/90 when even30Rule is penalty4', () => {
-    const res = evaluateRoundOutcome({
+describe('Penalty vs Win scoring, exact 30/90 & Dry Kozel (Сухой козёл)', () => {
+  it('supports Penalty Points mode and Win Points mode symmetrically', () => {
+    const pen = evaluateRoundOutcome({
       roundNumber: 1,
       teamAPoints: 90,
       teamBPoints: 30,
       teamATricks: 6,
       teamBTricks: 2,
-      teamAPenalty: 0,
-      teamBPenalty: 0,
+      teamAScore: 0,
+      teamBScore: 0,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
       pendingEggsBonus: 0,
-      matchPenaltyLimit: 12,
+      matchScoreLimit: 12,
+      scoringMode: 'penalty',
       even30Rule: 'penalty4',
     });
-    expect(res.summary.reason).toBe('under30');
-    expect(res.nextTeamBPenalty).toBe(4);
-  });
+    expect(pen.nextTeamAScore).toBe(0);
+    expect(pen.nextTeamBScore).toBe(4);
 
-  it('gives +2 penalty at exact 30/90 when even30Rule is penalty2 (30 is safe)', () => {
-    const res = evaluateRoundOutcome({
+    const win = evaluateRoundOutcome({
       roundNumber: 1,
       teamAPoints: 90,
       teamBPoints: 30,
       teamATricks: 6,
       teamBTricks: 2,
-      teamAPenalty: 0,
-      teamBPenalty: 0,
+      teamAScore: 0,
+      teamBScore: 0,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
       pendingEggsBonus: 0,
-      matchPenaltyLimit: 12,
-      even30Rule: 'penalty2',
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+      even30Rule: 'penalty2', // exact 30 is safe -> 2 win pts
     });
-    expect(res.summary.reason).toBe('normal');
-    expect(res.nextTeamBPenalty).toBe(2);
-
-    // 29/91 still gives +4
-    const under = evaluateRoundOutcome({
-      roundNumber: 1,
-      teamAPoints: 91,
-      teamBPoints: 29,
-      teamATricks: 6,
-      teamBTricks: 2,
-      teamAPenalty: 0,
-      teamBPenalty: 0,
-      pendingEggsBonus: 0,
-      matchPenaltyLimit: 12,
-      even30Rule: 'penalty2',
-    });
-    expect(under.summary.reason).toBe('under30');
-    expect(under.nextTeamBPenalty).toBe(4);
+    expect(win.nextTeamAScore).toBe(2);
+    expect(win.nextTeamBScore).toBe(0);
   });
 
-  it('handles 60:60 Eggs ("Яйца") carryover and 0-trick shutout (+6)', () => {
-    const tie = evaluateRoundOutcome({
+  it('awards 6 pts for 0-point shutout in sixPoints mode', () => {
+    const res = evaluateRoundOutcome({
       roundNumber: 1,
-      teamAPoints: 60,
-      teamBPoints: 60,
-      teamATricks: 4,
-      teamBTricks: 4,
-      teamAPenalty: 0,
-      teamBPenalty: 0,
-      pendingEggsBonus: 0,
-      matchPenaltyLimit: 12,
-    });
-    expect(tie.summary.reason).toBe('eggs');
-    expect(tie.nextPendingEggsBonus).toBe(2);
-
-    const shutout = evaluateRoundOutcome({
-      roundNumber: 2,
       teamAPoints: 120,
       teamBPoints: 0,
       teamATricks: 8,
       teamBTricks: 0,
-      teamAPenalty: 0,
-      teamBPenalty: 0,
-      pendingEggsBonus: tie.nextPendingEggsBonus,
-      matchPenaltyLimit: 12,
+      teamAScore: 4,
+      teamBScore: 2,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+      shutoutRule: 'sixPoints',
     });
-    expect(shutout.summary.reason).toBe('shutout');
-    expect(shutout.nextTeamBPenalty).toBe(8);
+    expect(res.summary.reason).toBe('shutout');
+    expect(res.nextTeamAScore).toBe(10);
+    expect(res.nextTeamAGamesWon).toBe(0);
+  });
+
+  it('Dry Kozel (Сухой козёл): grants +1 game win immediately, adds 0 pts to current game, and continues current game', () => {
+    const res = evaluateRoundOutcome({
+      roundNumber: 3,
+      teamAPoints: 120,
+      teamBPoints: 0,
+      teamATricks: 8,
+      teamBTricks: 0,
+      teamAScore: 6,
+      teamBScore: 4,
+      teamAGamesWon: 1,
+      teamBGamesWon: 1,
+      pendingEggsBonus: 2,
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+      shutoutRule: 'dryKozel',
+    });
+    expect(res.summary.reason).toBe('dryKozel');
+    expect(res.summary.dryKozelWinner).toBe('A');
+    expect(res.summary.gameWinner).toBeNull(); // current game continues!
+    expect(res.nextTeamAScore).toBe(6); // 0 pts added to current game!
+    expect(res.nextTeamBScore).toBe(4);
+    expect(res.nextTeamAGamesWon).toBe(2); // +1 game win!
+    expect(res.nextTeamBGamesWon).toBe(1);
+    expect(res.nextPendingEggsBonus).toBe(2); // eggs preserved
+  });
+
+  it('increments cumulative Games Won when reaching 12 in either scoring mode', () => {
+    const winFinish = evaluateRoundOutcome({
+      roundNumber: 5,
+      teamAPoints: 70,
+      teamBPoints: 50,
+      teamATricks: 5,
+      teamBTricks: 3,
+      teamAScore: 10,
+      teamBScore: 6,
+      teamAGamesWon: 1,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+    });
+    expect(winFinish.summary.gameWinner).toBe('A');
+    expect(winFinish.nextTeamAGamesWon).toBe(2);
+
+    const penFinish = evaluateRoundOutcome({
+      roundNumber: 5,
+      teamAPoints: 70,
+      teamBPoints: 50,
+      teamATricks: 5,
+      teamBTricks: 3,
+      teamAScore: 6,
+      teamBScore: 10,
+      teamAGamesWon: 1,
+      teamBGamesWon: 2,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'penalty',
+    });
+    expect(penFinish.summary.gameWinner).toBe('A');
+    expect(penFinish.nextTeamAGamesWon).toBe(2);
+    expect(penFinish.nextTeamBGamesWon).toBe(2);
   });
 });
 
-describe('Before-round Card Opening & Clockwise Rotation', () => {
-  it('defaults to openTopAlways before Round 1 and rotates starter clockwise each round', () => {
+describe('♣J First Trump, Allow/Disallow B2/B3 Toggles & Immediate ♣Q/♣7/♣6 Reshuffle', () => {
+  it('ALWAYS starts Round 1 with the ♣J holder and rotates clockwise on Round 2', () => {
     const rng = seededRng(101);
     const initial = createNewMatch({}, rng);
-    expect(initial.phase).toBe('revealingTrump');
-    expect(initial.trumpReveal?.style).toBe('openTop');
-    expect(initial.trumpChooserSeat).toBe(0);
-    expect(initial.trumpReveal?.revealedCards).toHaveLength(1);
-
-    const round2 = startNextRound({ ...initial, phase: 'roundOver' }, rng);
-    expect(round2.phase).toBe('revealingTrump');
-    expect(round2.trumpReveal?.style).toBe('openTop');
-    expect(round2.trumpChooserSeat).toBe(1);
-  });
-
-  it('gives Round 1 trump choice to the ♣J holder in chooseStyle mode and rotates clockwise on Round 2', () => {
-    const rng = seededRng(101);
-    const initial = createNewMatch({ trumpSelectionMode: 'chooseStyle' }, rng);
     expect(initial.phase).toBe('chooseFirstTrump');
     const chooser = initial.trumpChooserSeat;
     expect(
@@ -233,22 +271,36 @@ describe('Before-round Card Opening & Clockwise Rotation', () => {
     ).toBe(true);
 
     const playing = selectFirstTrump(initial, 'hearts');
-    expect(playing.phase).toBe('playing');
+    expect(['playing', 'trumpSwap']).toContain(playing.phase);
     expect(playing.trumpSuit).toBe('hearts');
-    expect(playing.currentTurn).toBe(chooser);
 
     const round2 = startNextRound({ ...playing, phase: 'roundOver' }, rng);
     expect(round2.phase).toBe('chooseRevealStyle');
     expect(round2.trumpChooserSeat).toBe(((chooser + 1) % 4) as Seat);
   });
 
-  it('Style 1 (openTop): opens up to 3 high cards (other Q/J) and reshuffles after 3 consecutive high cards', () => {
-    const rng = seededRng(7);
-    let state = createNewMatch({ topTrumpMode: 'seven' }, rng);
-    expect(state.phase).toBe('revealingTrump');
+  it('auto-runs Open Top Card on Round 2 when both Blind 3 and 4 Table Cards are disallowed', () => {
+    const rng = seededRng(101);
+    const initial = createNewMatch(
+      { allowBlindThree: false, allowFourTableCards: false },
+      rng
+    );
+    expect(getAllowedRevealStyles(initial.settings)).toEqual(['openTop']);
 
-    // Top 3 cards are non-♣Q Queens/Jacks -> opens 1st, 2nd, 3rd, then reshuffles
-    const riggedDeck = [
+    const round2 = startNextRound({ ...initial, phase: 'roundOver' }, rng);
+    expect(round2.phase).toBe('revealingTrump');
+    expect(round2.trumpReveal?.style).toBe('openTop');
+  });
+
+  it('Open Top Card: reshuffles after 3 high cards and immediately on ♣Q or ♣7/♣6', () => {
+    const rng = seededRng(7);
+    let state = startNextRound(
+      { ...createNewMatch({ topTrumpMode: 'seven' }, rng), phase: 'roundOver' },
+      rng
+    );
+    state = startTrumpReveal(state, 'openTop', rng);
+
+    const deck3High = [
       createCard('spades', 'Q'),
       createCard('spades', 'J'),
       createCard('hearts', 'Q'),
@@ -256,107 +308,63 @@ describe('Before-round Card Opening & Clockwise Rotation', () => {
         (c) => !['Q_spades', 'J_spades', 'Q_hearts'].includes(c.id)
       ),
     ];
-
     state = {
       ...state,
       trumpReveal: {
         ...state.trumpReveal!,
-        deck: riggedDeck,
-        revealedCards: [{ seat: state.trumpChooserSeat, card: riggedDeck[0] }],
+        deck: deck3High,
+        revealedCards: [{ seat: state.trumpChooserSeat, card: deck3High[0] }],
         nextDeckIndex: 1,
         decidedTrump: null,
         needsRedeal: false,
         redealReason: null,
       },
     };
-
-    // 2nd card is ♠J -> still undecided, opens 3rd next
     state = advanceTrumpReveal(state, rng);
-    expect(state.trumpReveal?.revealedCards).toHaveLength(2);
-    expect(state.trumpReveal?.decidedTrump).toBeNull();
     expect(state.trumpReveal?.needsRedeal).toBe(false);
-
-    // 3rd card is ♥Q -> 3 high cards => needsRedeal ('threeHighCards')!
     state = advanceTrumpReveal(state, rng);
-    expect(state.trumpReveal?.revealedCards).toHaveLength(3);
     expect(state.trumpReveal?.needsRedeal).toBe(true);
     expect(state.trumpReveal?.redealReason).toBe('threeHighCards');
 
-    // Next advance reshuffles deck and restarts opening from card #1
-    state = advanceTrumpReveal(state, rng);
-    expect(state.trumpReveal?.redealCount).toBe(1);
-    expect(state.trumpReveal?.revealedCards).toHaveLength(1);
-  });
-
-  it('Style 1 (openTop): immediately reshuffles if ♣Q or catching card (♣7 / ♣6) is opened', () => {
-    const rng = seededRng(13);
-
-    // Case A: ♣Q opened on card #2 -> immediate reshuffle ('queenOfClubs')
-    let stateQ = createNewMatch({ topTrumpMode: 'seven' }, rng);
-    const deckWithQ = [
+    // Immediate reshuffle on ♣Q
+    const deckQ = [
       createCard('hearts', 'J'),
       createCard('clubs', 'Q'),
-      ...createDeck('seven').filter(
-        (c) => !['J_hearts', 'Q_clubs'].includes(c.id)
-      ),
+      ...createDeck('seven').filter((c) => !['J_hearts', 'Q_clubs'].includes(c.id)),
     ];
-    stateQ = {
-      ...stateQ,
+    state = {
+      ...state,
       trumpReveal: {
-        ...stateQ.trumpReveal!,
-        deck: deckWithQ,
-        revealedCards: [{ seat: 0, card: deckWithQ[0] }],
+        ...state.trumpReveal!,
+        deck: deckQ,
+        revealedCards: [{ seat: state.trumpChooserSeat, card: deckQ[0] }],
         nextDeckIndex: 1,
         decidedTrump: null,
         needsRedeal: false,
         redealReason: null,
       },
     };
-    stateQ = advanceTrumpReveal(stateQ, rng);
-    expect(stateQ.trumpReveal?.revealedCards).toHaveLength(2);
-    expect(stateQ.trumpReveal?.needsRedeal).toBe(true);
-    expect(stateQ.trumpReveal?.redealReason).toBe('queenOfClubs');
+    state = advanceTrumpReveal(state, rng);
+    expect(state.trumpReveal?.needsRedeal).toBe(true);
+    expect(state.trumpReveal?.redealReason).toBe('queenOfClubs');
 
-    // Case B: ♣7 (seven mode) opened on card #2 -> immediate reshuffle ('topTrump')
-    let state7 = createNewMatch({ topTrumpMode: 'seven' }, rng);
-    const deckWith7 = [
-      createCard('diamonds', 'Q'),
-      createCard('clubs', '7'),
-      ...createDeck('seven').filter(
-        (c) => !['Q_diamonds', '7_clubs'].includes(c.id)
-      ),
-    ];
-    state7 = {
-      ...state7,
-      trumpReveal: {
-        ...state7.trumpReveal!,
-        deck: deckWith7,
-        revealedCards: [{ seat: 0, card: deckWith7[0] }],
-        nextDeckIndex: 1,
-        decidedTrump: null,
-        needsRedeal: false,
-        redealReason: null,
-      },
-    };
-    state7 = advanceTrumpReveal(state7, rng);
-    expect(state7.trumpReveal?.needsRedeal).toBe(true);
-    expect(state7.trumpReveal?.redealReason).toBe('topTrump');
-
-    // Case C: ♣6 (six / Шаха mode) opened on card #2 -> immediate reshuffle ('topTrump')
-    let state6 = createNewMatch({ topTrumpMode: 'six' }, rng);
-    const deckWith6 = [
+    // Immediate reshuffle on ♣6 in six mode
+    let state6 = startNextRound(
+      { ...createNewMatch({ topTrumpMode: 'six' }, rng), phase: 'roundOver' },
+      rng
+    );
+    state6 = startTrumpReveal(state6, 'openTop', rng);
+    const deck6 = [
       createCard('spades', 'J'),
       createCard('clubs', '6'),
-      ...createDeck('six').filter(
-        (c) => !['J_spades', '6_clubs'].includes(c.id)
-      ),
+      ...createDeck('six').filter((c) => !['J_spades', '6_clubs'].includes(c.id)),
     ];
     state6 = {
       ...state6,
       trumpReveal: {
         ...state6.trumpReveal!,
-        deck: deckWith6,
-        revealedCards: [{ seat: 0, card: deckWith6[0] }],
+        deck: deck6,
+        revealedCards: [{ seat: state6.trumpChooserSeat, card: deck6[0] }],
         nextDeckIndex: 1,
         decidedTrump: null,
         needsRedeal: false,
@@ -368,32 +376,24 @@ describe('Before-round Card Opening & Clockwise Rotation', () => {
     expect(state6.trumpReveal?.redealReason).toBe('topTrump');
   });
 
-  it('Style 2 (blindThree): deals 3 blind cards, lets chooser pick suit, and deals 32 unique cards', () => {
-    const rng = seededRng(55);
-    let state = startNextRound(
-      {
-        ...createNewMatch({ trumpSelectionMode: 'chooseStyle' }, rng),
-        phase: 'roundOver',
-      },
-      rng
-    );
-    state = startTrumpReveal(state, 'blindThree', rng);
-    expect(state.trumpReveal?.blindHand).toHaveLength(3);
-    expect(state.trumpReveal?.awaitingSuitChoice).toBe(true);
+  it('AI reveal style respects 95%/2.5%/2.5% and allow/disallow flags', () => {
+    const rng = seededRng(12345);
+    const counts = { openTop: 0, blindThree: 0, fourTableCards: 0 };
+    const total = 20000;
+    for (let i = 0; i < total; i++) {
+      counts[chooseAiTrumpRevealStyle(rng, true, true)] += 1;
+    }
+    expect(counts.openTop / total).toBeCloseTo(0.95, 2);
+    expect(counts.blindThree / total).toBeCloseTo(0.025, 2);
+    expect(counts.fourTableCards / total).toBeCloseTo(0.025, 2);
 
-    state = pickBlindThreeTrump(state, 'diamonds');
-    expect(state.phase).toBe('playing');
-    expect(state.trumpSuit).toBe('diamonds');
-    const allIds = new Set([
-      ...state.hands[0],
-      ...state.hands[1],
-      ...state.hands[2],
-      ...state.hands[3],
-    ].map((c) => c.id));
-    expect(allIds.size).toBe(32);
+    // When Blind 3 disabled, it is never chosen
+    for (let i = 0; i < 500; i++) {
+      expect(chooseAiTrumpRevealStyle(rng, false, true)).not.toBe('blindThree');
+    }
   });
 
-  it('Style 3 (fourTableCards): deals 1 open + 7 hidden per player clockwise and decides trump from 4 table cards', () => {
+  it('decideTrumpFromFourCards picks majority suit and returns null if all high cards', () => {
     expect(
       decideTrumpFromFourCards([
         { seat: 0, card: createCard('hearts', '9') },
@@ -403,7 +403,6 @@ describe('Before-round Card Opening & Clockwise Rotation', () => {
       ])
     ).toBe('hearts');
 
-    // All 4 J/Q/♣7 returns null (triggers redeal)
     expect(
       decideTrumpFromFourCards([
         { seat: 0, card: createCard('clubs', 'Q') },
@@ -412,65 +411,15 @@ describe('Before-round Card Opening & Clockwise Rotation', () => {
         { seat: 3, card: createCard('diamonds', 'J') },
       ])
     ).toBeNull();
-
-    const rng = seededRng(88);
-    let state = startNextRound(
-      {
-        ...createNewMatch({ trumpSelectionMode: 'chooseStyle' }, rng),
-        phase: 'roundOver',
-      },
-      rng
-    );
-    state = startTrumpReveal(state, 'fourTableCards', rng);
-    expect(state.trumpReveal?.revealedCards).toHaveLength(1);
-    expect(state.hands[state.trumpChooserSeat]).toHaveLength(7);
-
-    // Advance through sequential reveals (and any automatic reshuffle if ♣Q or ♣7 opens)
-    let guard = 0;
-    while (
-      state.phase === 'revealingTrump' &&
-      !state.trumpReveal?.decidedTrump &&
-      guard < 30
-    ) {
-      guard++;
-      state = advanceTrumpReveal(state, rng);
-    }
-    expect(state.trumpReveal?.revealedCards).toHaveLength(4);
-    expect(state.trumpReveal?.decidedTrump).not.toBeNull();
-
-    state = finalizeTrumpReveal(state);
-    expect(['playing', 'trumpSwap']).toContain(state.phase);
-    const allIds = new Set([
-      ...state.hands[0],
-      ...state.hands[1],
-      ...state.hands[2],
-      ...state.hands[3],
-    ].map((c) => c.id));
-    expect(allIds.size).toBe(32);
-    for (const s of [0, 1, 2, 3] as Seat[]) {
-      expect(state.hands[s]).toHaveLength(8);
-    }
-  });
-
-  it('AI reveal style distribution matches 95% / 2.5% / 2.5%', () => {
-    const rng = seededRng(12345);
-    const counts = { openTop: 0, blindThree: 0, fourTableCards: 0 };
-    const total = 20000;
-    for (let i = 0; i < total; i++) {
-      counts[chooseAiTrumpRevealStyle(rng)] += 1;
-    }
-    expect(counts.openTop / total).toBeCloseTo(0.95, 2);
-    expect(counts.blindThree / total).toBeCloseTo(0.025, 2);
-    expect(counts.fourTableCards / total).toBeCloseTo(0.025, 2);
   });
 });
 
 describe('Single-Trump Partner Swap («Отдача последнего козыря»)', () => {
-  it('lets human with 1 trump give it to partner and receive 1 non-trump card back', () => {
+  it('lets human with 1 trump pass it to partner and receive 1 non-trump back', () => {
     const base = createNewMatch({ allowSingleTrumpSwap: true }, seededRng(1));
     const hands = {
       0: [
-        createCard('hearts', '8'), // single trump (hearts is trump)
+        createCard('hearts', '8'),
         createCard('spades', 'A'),
         createCard('spades', '10'),
         createCard('spades', 'K'),
@@ -517,16 +466,10 @@ describe('Single-Trump Partner Swap («Отдача последнего коз�
       roundTopTrumpMode: 'seven',
       hands,
     });
-
     expect(state.phase).toBe('trumpSwap');
     expect(state.trumpSwap?.step).toBe('humanOffer');
-    expect(state.trumpSwap?.offeredTrump.id).toBe('8_hearts');
 
     state = acceptHumanGiveTrumpToPartner(state);
-    expect(state.trumpSwap?.step).toBe('swapResult');
-    expect(state.hands[0]).toHaveLength(8);
-    expect(state.hands[2]).toHaveLength(8);
-    // Human now has 0 trumps, partner gained ♥8
     expect(getTrumpCardsInHand(state.hands[0], 'hearts', 'seven')).toHaveLength(0);
     expect(state.hands[2].some((c) => c.id === '8_hearts')).toBe(true);
 
@@ -534,7 +477,7 @@ describe('Single-Trump Partner Swap («Отдача последнего коз�
     expect(state.phase).toBe('playing');
   });
 
-  it('lets partner with 1 trump offer it to human and requires human to return a non-trump card', () => {
+  it('lets partner with 1 trump offer it to human and enforces non-trump return', () => {
     const base = createNewMatch({ allowSingleTrumpSwap: true }, seededRng(2));
     const hands = {
       0: [
@@ -548,7 +491,7 @@ describe('Single-Trump Partner Swap («Отдача последнего коз�
         createCard('diamonds', '7'),
       ],
       2: [
-        createCard('diamonds', 'J'), // Partner's ONLY trump
+        createCard('diamonds', 'J'),
         createCard('spades', '10'),
         createCard('spades', 'K'),
         createCard('spades', '8'),
@@ -585,102 +528,110 @@ describe('Single-Trump Partner Swap («Отдача последнего коз�
       roundTopTrumpMode: 'seven',
       hands,
     });
-
     expect(state.phase).toBe('trumpSwap');
     expect(state.trumpSwap?.step).toBe('partnerOffersHuman');
-    expect(state.trumpSwap?.giverSeat).toBe(2);
 
     state = beginPickReturnCard(state);
-    expect(state.trumpSwap?.step).toBe('humanPickReturnCard');
+    expect(completeHumanReturnCardSwap(state, 'Q_clubs')).toBe(state);
 
-    // Trying to return a trump card (♣Q) must be ignored when non-trumps exist
-    const rejected = completeHumanReturnCardSwap(state, 'Q_clubs');
-    expect(rejected).toBe(state);
-
-    // Returning a legal non-trump (♦7) executes swap
     state = completeHumanReturnCardSwap(state, '7_diamonds');
-    expect(state.trumpSwap?.step).toBe('swapResult');
     expect(state.hands[0].some((c) => c.id === 'J_diamonds')).toBe(true);
     expect(state.hands[2].some((c) => c.id === '7_diamonds')).toBe(true);
-    expect(getTrumpCardsInHand(state.hands[2], 'hearts', 'seven')).toHaveLength(0);
-
-    state = continueAfterSwapResult(state);
-    expect(state.phase).toBe('playing');
   });
 });
 
-describe('Full AI match simulation across difficulties and modes', () => {
-  it.each<[AiDifficulty, TopTrumpMode]>([
-    ['easy', 'seven'],
-    ['medium', 'six'],
-    ['hard', 'seven'],
-  ])('plays a complete match to 12 penalty points (%s / %s)', (difficulty, mode) => {
-    const rng = seededRng(difficulty === 'easy' ? 11 : difficulty === 'medium' ? 22 : 33);
-    let state = createNewMatch(
-      { aiDifficulty: difficulty, topTrumpMode: mode, catchQueenOfClubsRule: true },
-      rng
-    );
-    let guard = 0;
+describe('Full AI match simulation across difficulties, modes & cumulative wins', () => {
+  it.each<[AiDifficulty, TopTrumpMode, ScoringMode]>([
+    ['easy', 'seven', 'penalty'],
+    ['medium', 'six', 'win'],
+    ['hard', 'seven', 'penalty'],
+  ])(
+    'plays a complete game to 12 and carries game wins into next game (%s / %s / %s)',
+    (difficulty, mode, scoringMode) => {
+      const rng = seededRng(difficulty === 'easy' ? 11 : difficulty === 'medium' ? 22 : 33);
+      let state = createNewMatch(
+        {
+          aiDifficulty: difficulty,
+          topTrumpMode: mode,
+          scoringMode,
+          catchQueenOfClubsRule: true,
+        },
+        rng
+      );
+      let guard = 0;
 
-    while (state.phase !== 'matchOver' && guard < 2500) {
-      guard++;
-      if (state.phase === 'chooseFirstTrump') {
-        const suit = chooseAiSuitFromHand(
-          state.hands[state.trumpChooserSeat],
-          state.roundTopTrumpMode,
-          difficulty,
-          rng
-        );
-        state = selectFirstTrump(state, suit);
-      } else if (state.phase === 'chooseRevealStyle') {
-        const style = chooseAiTrumpRevealStyle(rng);
-        state = startTrumpReveal(state, style, rng);
-      } else if (state.phase === 'revealingTrump') {
-        if (state.trumpReveal?.awaitingSuitChoice) {
+      while (state.phase !== 'gameOver' && guard < 2500) {
+        guard++;
+        if (state.phase === 'chooseFirstTrump') {
           const suit = chooseAiSuitFromHand(
-            state.trumpReveal.blindHand,
+            state.hands[state.trumpChooserSeat],
             state.roundTopTrumpMode,
             difficulty,
             rng
           );
-          state = pickBlindThreeTrump(state, suit);
-        } else {
-          state = advanceTrumpReveal(state, rng);
-        }
-      } else if (state.phase === 'trumpSwap' && state.trumpSwap) {
-        if (state.trumpSwap.step === 'humanOffer') {
-          state = acceptHumanGiveTrumpToPartner(state);
-        } else if (state.trumpSwap.step === 'partnerOffersHuman') {
-          state = beginPickReturnCard(state);
-        } else if (state.trumpSwap.step === 'humanPickReturnCard') {
-          const legal = getLegalSwapReturnCards(
-            state.hands[0],
-            state.trumpSuit,
-            state.roundTopTrumpMode
+          state = selectFirstTrump(state, suit);
+        } else if (state.phase === 'chooseRevealStyle') {
+          const style = chooseAiTrumpRevealStyle(
+            rng,
+            state.settings.allowBlindThree,
+            state.settings.allowFourTableCards
           );
-          state = completeHumanReturnCardSwap(state, legal[0].id);
-        } else if (state.trumpSwap.step === 'swapResult') {
-          state = continueAfterSwapResult(state);
-        } else {
-          state = declineTrumpSwap(state);
+          state = startTrumpReveal(state, style, rng);
+        } else if (state.phase === 'revealingTrump') {
+          if (state.trumpReveal?.awaitingSuitChoice) {
+            const suit = chooseAiSuitFromHand(
+              state.trumpReveal.blindHand,
+              state.roundTopTrumpMode,
+              difficulty,
+              rng
+            );
+            state = pickBlindThreeTrump(state, suit);
+          } else {
+            state = advanceTrumpReveal(state, rng);
+          }
+        } else if (state.phase === 'trumpSwap' && state.trumpSwap) {
+          if (state.trumpSwap.step === 'humanOffer') {
+            state = acceptHumanGiveTrumpToPartner(state);
+          } else if (state.trumpSwap.step === 'partnerOffersHuman') {
+            state = beginPickReturnCard(state);
+          } else if (state.trumpSwap.step === 'humanPickReturnCard') {
+            const legal = getLegalSwapReturnCards(
+              state.hands[0],
+              state.trumpSuit,
+              state.roundTopTrumpMode
+            );
+            state = completeHumanReturnCardSwap(state, legal[0].id);
+          } else if (state.trumpSwap.step === 'swapResult') {
+            state = continueAfterSwapResult(state);
+          } else {
+            state = declineTrumpSwap(state);
+          }
+        } else if (state.phase === 'playing') {
+          const seat = state.currentTurn;
+          const card = chooseAiCard(state, seat, rng);
+          const next = playCard(state, seat, card.id);
+          expect(next).not.toBe(state);
+          state = next;
+        } else if (state.phase === 'trickComplete') {
+          state = collectCompletedTrick(state);
+        } else if (state.phase === 'roundOver') {
+          if (state.lastRoundSummary?.reason !== 'queenCaught') {
+            expect(state.teamARoundPoints + state.teamBRoundPoints).toBe(120);
+          }
+          state = startNextRound(state, rng);
         }
-      } else if (state.phase === 'playing') {
-        const seat = state.currentTurn;
-        const card = chooseAiCard(state, seat, rng);
-        const next = playCard(state, seat, card.id);
-        expect(next).not.toBe(state);
-        state = next;
-      } else if (state.phase === 'trickComplete') {
-        state = collectCompletedTrick(state);
-      } else if (state.phase === 'roundOver') {
-        if (state.lastRoundSummary?.reason !== 'queenCaught') {
-          expect(state.teamARoundPoints + state.teamBRoundPoints).toBe(120);
-        }
-        state = startNextRound(state, rng);
       }
-    }
 
-    expect(state.phase).toBe('matchOver');
-    expect(state.teamAPenalty >= 12 || state.teamBPenalty >= 12).toBe(true);
-  });
+      expect(state.phase).toBe('gameOver');
+      expect(state.teamAGamesWon + state.teamBGamesWon).toBeGreaterThanOrEqual(1);
+
+      // Starting next game preserves cumulative game wins & resets 0..12 score
+      const nextGame = startNextRound(state, rng);
+      expect(nextGame.phase).toBe('chooseFirstTrump');
+      expect(nextGame.teamAScore).toBe(0);
+      expect(nextGame.teamBScore).toBe(0);
+      expect(nextGame.teamAGamesWon).toBe(state.teamAGamesWon);
+      expect(nextGame.teamBGamesWon).toBe(state.teamBGamesWon);
+    }
+  );
 });

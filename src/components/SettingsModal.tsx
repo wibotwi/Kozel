@@ -17,6 +17,8 @@ import {
   Even30Rule,
   GameSettings,
   Language,
+  ScoringMode,
+  ShutoutRule,
   TopTrumpMode,
 } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
@@ -53,6 +55,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const languages: { key: Language; label: string }[] = [
     { key: 'ru', label: 'Русский' },
     { key: 'en', label: 'English' },
+  ];
+  const scoringModes: { key: ScoringMode; label: string }[] = [
+    { key: 'penalty', label: t.settingScoringPenalty },
+    { key: 'win', label: t.settingScoringWin },
+  ];
+  const shutoutRules: { key: ShutoutRule; label: string }[] = [
+    { key: 'sixPoints', label: t.settingShutoutSix },
+    { key: 'dryKozel', label: t.settingShutoutDryKozel },
   ];
   const topTrumps: { key: TopTrumpMode; label: string }[] = [
     { key: 'seven', label: t.settingTopTrumpSeven },
@@ -127,6 +137,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* Section 2: Game Rules */}
             <Text style={styles.sectionHeader}>{t.settingsSectionRules}</Text>
 
+            <Text style={styles.label}>{t.settingScoringMode}</Text>
+            <View style={styles.segmented}>
+              {scoringModes.map((item) => {
+                const active = settings.scoringMode === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => onUpdate({ scoringMode: item.key })}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                  >
+                    <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={styles.label}>{t.settingShutoutRule}</Text>
+            <View style={styles.segmented}>
+              {shutoutRules.map((item) => {
+                const active = settings.shutoutRule === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => onUpdate({ shutoutRule: item.key })}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                  >
+                    <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.helperText}>{t.settingShutoutDryKozelNote}</Text>
+
             <Text style={styles.label}>{t.settingTopTrump}</Text>
             <View style={styles.segmented}>
               {topTrumps.map((item) => {
@@ -145,36 +192,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
             </View>
             <Text style={styles.helperText}>{t.settingTopTrumpNote}</Text>
-
-            <Text style={styles.label}>{t.settingTrumpSelectionMode}</Text>
-            <View style={styles.segmented}>
-              {(
-                [
-                  { key: 'openTopAlways', label: t.settingTrumpModeOpenAlways },
-                  { key: 'chooseStyle', label: t.settingTrumpModeChoose3 },
-                ] as const
-              ).map((item) => {
-                const active = settings.trumpSelectionMode === item.key;
-                return (
-                  <Pressable
-                    key={item.key}
-                    onPress={() => onUpdate({ trumpSelectionMode: item.key })}
-                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentText,
-                        styles.segmentTextSmall,
-                        active && styles.segmentTextActive,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
 
             <Text style={styles.label}>{t.settingEven30}</Text>
             <View style={styles.segmented}>
@@ -203,14 +220,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <View style={styles.toggleRow}>
               <View style={styles.toggleCopy}>
+                <Text style={styles.toggleTitle}>{t.settingAllowBlindThree}</Text>
+                <Text style={styles.toggleDesc}>{t.settingAllowBlindThreeDesc}</Text>
+              </View>
+              <Switch
+                value={settings.allowBlindThree}
+                onValueChange={(value) => onUpdate({ allowBlindThree: value })}
+                trackColor={{ false: '#234237', true: PALETTE.gold }}
+                thumbColor={PALETTE.cardPaper}
+              />
+            </View>
+
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleCopy}>
+                <Text style={styles.toggleTitle}>{t.settingAllowFourTableCards}</Text>
+                <Text style={styles.toggleDesc}>{t.settingAllowFourTableCardsDesc}</Text>
+              </View>
+              <Switch
+                value={settings.allowFourTableCards}
+                onValueChange={(value) => onUpdate({ allowFourTableCards: value })}
+                trackColor={{ false: '#234237', true: PALETTE.gold }}
+                thumbColor={PALETTE.cardPaper}
+              />
+            </View>
+
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleCopy}>
                 <Text style={styles.toggleTitle}>{t.settingSingleTrumpSwap}</Text>
-                <Text style={styles.toggleDesc}>
-                  {t.settingSingleTrumpSwapDesc}
-                </Text>
+                <Text style={styles.toggleDesc}>{t.settingSingleTrumpSwapDesc}</Text>
               </View>
               <Switch
                 value={settings.allowSingleTrumpSwap}
                 onValueChange={(value) => onUpdate({ allowSingleTrumpSwap: value })}
+                trackColor={{ false: '#234237', true: PALETTE.gold }}
+                thumbColor={PALETTE.cardPaper}
+              />
+            </View>
+
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleCopy}>
+                <Text style={styles.toggleTitle}>{t.settingShowPreliminaryScore}</Text>
+                <Text style={styles.toggleDesc}>
+                  {t.settingShowPreliminaryScoreDesc}
+                </Text>
+              </View>
+              <Switch
+                value={settings.showPreliminaryRoundPoints}
+                onValueChange={(value) =>
+                  onUpdate({ showPreliminaryRoundPoints: value })
+                }
                 trackColor={{ false: '#234237', true: PALETTE.gold }}
                 thumbColor={PALETTE.cardPaper}
               />
@@ -231,7 +289,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </View>
 
-            {/* Section 3: AI & Interface */}
+            {/* Section 3: AI & Language */}
             <Text style={styles.sectionHeader}>{t.settingsSectionGameplay}</Text>
 
             <Text style={styles.label}>{t.settingAiDifficulty}</Text>
@@ -375,6 +433,7 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     marginTop: -6,
     marginBottom: 8,
+    lineHeight: 15,
   },
   previewGrid: {
     flexDirection: 'row',
@@ -440,9 +499,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderBottomWidth: 1,
     borderColor: PALETTE.surfaceBorder,
-    marginVertical: 6,
   },
   toggleCopy: {
     flex: 1,

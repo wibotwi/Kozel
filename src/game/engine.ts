@@ -8,6 +8,7 @@ import {
   DEFAULT_SETTINGS,
   evaluateRoundOutcome,
   findJackOfClubsHolder,
+  getAllowedRevealStyles,
   getImmediateReshuffleReason,
   getLegalSwapReturnCards,
   getNextSeat,
@@ -15,6 +16,7 @@ import {
   getTrumpCardsInHand,
   isCardPlayable,
   isPermanentFaceCard,
+  isSeatTrumpOwner,
   resolveTrick,
   shuffleDeck,
   sortHand,
@@ -50,51 +52,26 @@ function dealPreTrumpHands(
 }
 
 /**
- * Starts a brand-new match.
+ * Starts a brand-new session (resets game wins to 0:0) or a fresh game within an existing session.
+ * Round 1 ALWAYS deals all 32 cards and lets whoever holds ♣J («трефовый валет») choose the first trump!
  */
 export function createNewMatch(
   settings: Partial<GameSettings> = {},
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  carrySession?: {
+    teamAGamesWon: number;
+    teamBGamesWon: number;
+    totalRoundsPlayed: number;
+  }
 ): GameState {
   const mergedSettings: GameSettings = { ...DEFAULT_SETTINGS, ...settings };
-
-  if (mergedSettings.trumpSelectionMode === 'openTopAlways') {
-    const starter: Seat = 0;
-    const baseState: GameState = {
-      phase: 'chooseRevealStyle',
-      roundNumber: 1,
-      trumpSuit: 'clubs',
-      roundTopTrumpMode: mergedSettings.topTrumpMode,
-      trumpChooserSeat: starter,
-      trumpReveal: null,
-      trumpSwap: null,
-      lastRevealStyle: null,
-      hands: emptyHands(),
-      currentTrick: [],
-      currentTurn: starter,
-      trickLeader: starter,
-      lastCompletedTrick: null,
-      playedCards: [],
-      teamARoundPoints: 0,
-      teamBRoundPoints: 0,
-      teamATricks: 0,
-      teamBTricks: 0,
-      teamAPenalty: 0,
-      teamBPenalty: 0,
-      pendingEggsBonus: 0,
-      lastRoundWinnerTeam: null,
-      lastRoundSummary: null,
-      settings: mergedSettings,
-    };
-    return startTrumpReveal(baseState, 'openTop', rng);
-  }
-
   const hands = dealPreTrumpHands(mergedSettings.topTrumpMode, rng);
   const jackHolder = findJackOfClubsHolder(hands);
 
   return {
     phase: 'chooseFirstTrump',
     roundNumber: 1,
+    totalRoundsPlayed: carrySession?.totalRoundsPlayed ?? 0,
     trumpSuit: 'clubs',
     roundTopTrumpMode: mergedSettings.topTrumpMode,
     trumpChooserSeat: jackHolder,
@@ -111,8 +88,10 @@ export function createNewMatch(
     teamBRoundPoints: 0,
     teamATricks: 0,
     teamBTricks: 0,
-    teamAPenalty: 0,
-    teamBPenalty: 0,
+    teamAScore: 0,
+    teamBScore: 0,
+    teamAGamesWon: carrySession?.teamAGamesWon ?? 0,
+    teamBGamesWon: carrySession?.teamBGamesWon ?? 0,
     pendingEggsBonus: 0,
     lastRoundWinnerTeam: null,
     lastRoundSummary: null,
@@ -145,14 +124,25 @@ export function selectFirstTrump(state: GameState, suit: Suit): GameState {
 }
 
 /**
- * Advances to the next round (or starts a new match if matchOver).
+ * Advances to the next round in the current game, OR starts the next game in the session
+ * (keeping cumulative `teamAGamesWon` / `teamBGamesWon` intact!) if the 12-point game just ended.
+ *
+ * On Round 2+:
+ * - Rotates trump chooser clockwise.
+ * - If only `openTop` is enabled (both `allowBlindThree` and `allowFourTableCards` are OFF),
+ *   immediately opens the top card without prompting.
+ * - Otherwise enters `chooseRevealStyle` so the starter picks among the allowed styles.
  */
 export function startNextRound(
   state: GameState,
   rng: () => number = Math.random
 ): GameState {
-  if (state.phase === 'matchOver') {
-    return createNewMatch(state.settings, rng);
+  if (state.phase === 'gameOver') {
+    return createNewMatch(state.settings, rng, {
+      teamAGamesWon: state.teamAGamesWon,
+      teamBGamesWon: state.teamBGamesWon,
+      totalRoundsPlayed: state.totalRoundsPlayed,
+    });
   }
 
   const nextChooser = getNextSeat(state.trumpChooserSeat);
@@ -177,17 +167,30 @@ export function startNextRound(
     lastRoundSummary: null,
   };
 
-  if (state.settings.trumpSelectionMode === 'openTopAlways') {
-    return startTrumpReveal(baseNext, 'openTop', rng);
+  const allowed = getAllowedRevealStyles(state.settings);
+  if (allowed.length === 1) {
+    return startTrumpReveal(baseNext, allowed[0], rng);
   }
   return baseNext;
 }
 
 /**
- * Initiates one of the 3 trump reveal styles:
- * - `openTop`: flips top card; if high card (Q, J, or ♣7/♣6) draws next up to 3, else reshuffles and restarts
- * - `blindThree`: deals 3 blind cards to chooser who then chooses trump suit
+ * Starts a completely fresh session (resets cumulative game wins to 0:0).
+ */
+export function startNewSession(
+  state: GameState,
+  rng: () => number = Math.random
+): GameState {
+  return createNewMatch(state.settings, rng);
+}
+
+/**
+ * Initiates one of the trump reveal styles for Round 2+:
+ * - `openTop`: flips top card; if high card (Q, J, or ♣7/♣6) draws next up to 3,
+ *   with immediate reshuffle on ♣Q or ♣7/♣6, or after 3 consecutive high cards.
+ * - `blindThree`: deals 3 blind cards to chooser who picks any trump suit.
  * - `fourTableCards`: opens 1 card + deals 7 per player clockwise; 4 table cards decide trump
+ *   (immediate reshuffle on ♣Q or ♣7/♣6).
  */
 export function startTrumpReveal(
   state: GameState,
@@ -233,7 +236,6 @@ export function startTrumpReveal(
   if (style === 'blindThree') {
     const blindHand = sortHandPreTrump(deck.slice(0, 3), mode);
     const hands = emptyHands();
-    // Show chooser's 3 blind cards in their hand (for human)
     hands[chooser] = blindHand;
     const reveal: TrumpRevealState = {
       style: 'blindThree',
@@ -258,7 +260,7 @@ export function startTrumpReveal(
     };
   }
 
-  // Style 3: fourTableCards — open 1st card for chooser and deal their other 7 cards immediately
+  // Style 3: fourTableCards
   const firstOpen = deck[0];
   const firstSeven = deck.slice(1, 8);
   const partialHands = emptyHands();
@@ -289,10 +291,6 @@ export function startTrumpReveal(
   };
 }
 
-/**
- * Advances a multi-step reveal (Style 1 redrawing after high card, Style 3 revealing next player's card + 7 cards,
- * or reshuffling when ♣Q, ♣7/♣6, or 3 consecutive high cards appear).
- */
 export function advanceTrumpReveal(
   state: GameState,
   rng: () => number = Math.random
@@ -305,7 +303,7 @@ export function advanceTrumpReveal(
   const mode = state.roundTopTrumpMode;
 
   if (reveal.needsRedeal) {
-    const restarted = startTrumpReveal(
+    return startTrumpReveal(
       {
         ...state,
         trumpReveal: { ...reveal, redealCount: reveal.redealCount + 1 },
@@ -313,14 +311,12 @@ export function advanceTrumpReveal(
       reveal.style,
       rng
     );
-    return restarted;
   }
 
   if (reveal.decidedTrump) {
     return finalizeTrumpReveal(state);
   }
 
-  // Style 1: flip next top card (up to 3 total; immediate reshuffle on ♣Q or ♣7/♣6)
   if (reveal.style === 'openTop') {
     const nextCard = reveal.deck[reveal.nextDeckIndex];
     const nextRevealed: RevealedTableCard[] = [
@@ -330,7 +326,6 @@ export function advanceTrumpReveal(
     const immediateReason = getImmediateReshuffleReason(nextCard, mode);
     const isHigh = isPermanentFaceCard(nextCard, mode);
     const hitThreeHighCards = isHigh && nextRevealed.length >= 3;
-
     const redealReason =
       immediateReason ?? (hitThreeHighCards ? 'threeHighCards' : null);
 
@@ -347,7 +342,6 @@ export function advanceTrumpReveal(
     };
   }
 
-  // Style 3: open next clockwise player's card and deal their 7 cards
   if (reveal.style === 'fourTableCards') {
     const countSoFar = reveal.revealedCards.length;
     if (countSoFar >= 4) {
@@ -400,10 +394,6 @@ export function advanceTrumpReveal(
   return state;
 }
 
-/**
- * Style 2 (`blindThree`): chooser picks the trump suit after inspecting their 3 blind cards,
- * then deals the remaining 5 cards to chooser + 8 cards to each of the other 3 seats.
- */
 export function pickBlindThreeTrump(state: GameState, suit: Suit): GameState {
   if (
     state.phase !== 'revealingTrump' ||
@@ -419,7 +409,6 @@ export function pickBlindThreeTrump(state: GameState, suit: Suit): GameState {
   const deck = reveal.deck;
 
   const hands = emptyHands();
-  // Chooser gets their 3 blind cards + next 5 cards
   hands[chooser] = sortHand([...deck.slice(0, 3), ...deck.slice(3, 8)], suit, mode);
 
   let cursor = 8;
@@ -439,11 +428,6 @@ export function pickBlindThreeTrump(state: GameState, suit: Suit): GameState {
   });
 }
 
-/**
- * Completes Style 1 or Style 3 once `decidedTrump` is set:
- * assigns all 32 cards to the 4 hands, sorts them for the new trump,
- * and checks for single-trump partner swap («Отдача последнего козыря») before Trick 1.
- */
 export function finalizeTrumpReveal(state: GameState): GameState {
   if (state.phase !== 'revealingTrump' || !state.trumpReveal) {
     return state;
@@ -460,7 +444,6 @@ export function finalizeTrumpReveal(state: GameState): GameState {
   if (reveal.style === 'openTop') {
     const deck = reveal.deck;
     const hands = emptyHands();
-    // Chooser keeps the opened card(s) at start of deck + remaining up to 8
     hands[chooser] = sortHand(deck.slice(0, 8), trump, mode);
     let cursor = 8;
     for (let offset = 1; offset <= 3; offset++) {
@@ -532,12 +515,6 @@ function executeCardSwap(
   };
 }
 
-/**
- * Checks whether any seat qualifies for the single-trump partner swap («Отдача последнего козыря»):
- * - Team A (You = Seat 0, Partner = Seat 2) checked first so human can choose to give or accept
- * - Team B (Ivan = Seat 1, Olga = Seat 3) checked next using AI strategy
- * - Proceeds immediately to `playing` once no eligible swaps remain.
- */
 export function enterPostDealPhase(
   state: GameState,
   checkedSeats: Seat[] = [],
@@ -555,7 +532,6 @@ export function enterPostDealPhase(
   const mode = state.roundTopTrumpMode;
   const suit = state.trumpSuit;
 
-  // 1. Check Team A: Seat 0 (You) first, then Seat 2 (Partner)
   if (!teamASwapped) {
     if (!checkedSeats.includes(0)) {
       const myTrumps = getTrumpCardsInHand(state.hands[0], suit, mode);
@@ -600,7 +576,6 @@ export function enterPostDealPhase(
     }
   }
 
-  // 2. Check Team B (Opponents: Seat 1 & Seat 3)
   if (!teamBSwapped) {
     for (const oppSeat of [1, 3] as Seat[]) {
       if (checkedSeats.includes(oppSeat)) continue;
@@ -659,10 +634,6 @@ export function enterPostDealPhase(
   };
 }
 
-/**
- * Human (Seat 0) has 1 trump and chooses to give it to Partner (Seat 2).
- * Partner sends back their lowest-value non-trump card.
- */
 export function acceptHumanGiveTrumpToPartner(state: GameState): GameState {
   if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
   const swap = state.trumpSwap;
@@ -697,9 +668,6 @@ export function acceptHumanGiveTrumpToPartner(state: GameState): GameState {
   };
 }
 
-/**
- * Human declines to give away their 1 trump OR declines Partner's offered 1 trump.
- */
 export function declineTrumpSwap(state: GameState): GameState {
   if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
   const swap = state.trumpSwap;
@@ -720,9 +688,6 @@ export function declineTrumpSwap(state: GameState): GameState {
   );
 }
 
-/**
- * Human accepts Partner's offered last trump and enters card selection to pick 1 non-trump card to send back.
- */
 export function beginPickReturnCard(state: GameState): GameState {
   if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
   if (state.trumpSwap.step !== 'partnerOffersHuman') return state;
@@ -736,9 +701,6 @@ export function beginPickReturnCard(state: GameState): GameState {
   };
 }
 
-/**
- * Human selects which card from their hand to send back to Partner in exchange for Partner's last trump.
- */
 export function completeHumanReturnCardSwap(
   state: GameState,
   cardId: string
@@ -779,9 +741,6 @@ export function completeHumanReturnCardSwap(
   };
 }
 
-/**
- * Continues past a completed swap result banner to check remaining team or start Trick 1.
- */
 export function continueAfterSwapResult(state: GameState): GameState {
   if (state.phase !== 'trumpSwap' || !state.trumpSwap) return state;
   if (state.trumpSwap.step !== 'swapResult') return state;
@@ -807,13 +766,15 @@ export function playCard(state: GameState, seat: Seat, cardId: string): GameStat
   if (!card) {
     return state;
   }
+  const canLeadTrump = isSeatTrumpOwner(seat, state.trumpChooserSeat);
   if (
     !isCardPlayable(
       card,
       hand,
       state.currentTrick,
       state.trumpSuit,
-      state.roundTopTrumpMode
+      state.roundTopTrumpMode,
+      canLeadTrump
     )
   ) {
     return state;
@@ -879,31 +840,33 @@ export function collectCompletedTrick(state: GameState): GameState {
       teamBPoints: teamBRoundPoints,
       teamATricks,
       teamBTricks,
-      teamAPenalty: state.teamAPenalty,
-      teamBPenalty: state.teamBPenalty,
+      teamAScore: state.teamAScore,
+      teamBScore: state.teamBScore,
+      teamAGamesWon: state.teamAGamesWon,
+      teamBGamesWon: state.teamBGamesWon,
       pendingEggsBonus: state.pendingEggsBonus,
-      matchPenaltyLimit: state.settings.matchPenaltyLimit,
+      matchScoreLimit: state.settings.matchScoreLimit,
+      scoringMode: state.settings.scoringMode,
+      shutoutRule: state.settings.shutoutRule,
       even30Rule: state.settings.even30Rule,
       caughtQueenTeam: immediateQueenCatch ? trick.caughtQueenTeam : null,
     });
 
-    const winnerTeam: Team | null =
-      outcome.summary.loserTeam === 'A'
-        ? 'B'
-        : outcome.summary.loserTeam === 'B'
-          ? 'A'
-          : null;
+    const winnerTeam: Team | null = outcome.summary.roundWinnerTeam;
 
     return {
       ...state,
-      phase: outcome.summary.matchWinner ? 'matchOver' : 'roundOver',
+      phase: outcome.summary.gameWinner ? 'gameOver' : 'roundOver',
+      totalRoundsPlayed: state.totalRoundsPlayed + 1,
       currentTrick: [],
       teamARoundPoints,
       teamBRoundPoints,
       teamATricks,
       teamBTricks,
-      teamAPenalty: outcome.nextTeamAPenalty,
-      teamBPenalty: outcome.nextTeamBPenalty,
+      teamAScore: outcome.nextTeamAScore,
+      teamBScore: outcome.nextTeamBScore,
+      teamAGamesWon: outcome.nextTeamAGamesWon,
+      teamBGamesWon: outcome.nextTeamBGamesWon,
       pendingEggsBonus: outcome.nextPendingEggsBonus,
       lastRoundWinnerTeam: winnerTeam,
       lastRoundSummary: outcome.summary,
@@ -932,18 +895,18 @@ export function updateSettings(
     ...patch,
   };
 
-  // If player toggles ♣7/♣6 or trump selection mode before Round 1 starts playing, re-deal cleanly
   if (
-    ((patch.topTrumpMode && patch.topTrumpMode !== state.roundTopTrumpMode) ||
-      (patch.trumpSelectionMode &&
-        patch.trumpSelectionMode !== state.settings.trumpSelectionMode)) &&
+    patch.topTrumpMode &&
+    patch.topTrumpMode !== state.roundTopTrumpMode &&
     state.roundNumber === 1 &&
     state.playedCards.length === 0 &&
-    (state.phase === 'chooseFirstTrump' ||
-      state.phase === 'chooseRevealStyle' ||
-      state.phase === 'revealingTrump')
+    state.phase === 'chooseFirstTrump'
   ) {
-    return createNewMatch(nextSettings);
+    return createNewMatch(nextSettings, Math.random, {
+      teamAGamesWon: state.teamAGamesWon,
+      teamBGamesWon: state.teamBGamesWon,
+      totalRoundsPlayed: state.totalRoundsPlayed,
+    });
   }
 
   return {

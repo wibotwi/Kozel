@@ -34,8 +34,14 @@ export type AiDifficulty = 'easy' | 'medium' | 'hard';
 /** Top permanent trump card: ♣7 («Кочерга») or ♣6 («Шаха») */
 export type TopTrumpMode = 'seven' | 'six';
 
-/** Exact 30/90 split rule: does 30 pts give +4 penalty (strict) or +2 penalty (safe)? */
+/** Exact 30/90 split rule: does 30 pts give 4 pts (strict) or 2 pts (safe)? */
 export type Even30Rule = 'penalty4' | 'penalty2';
+
+/** Play for penalty points (12 = lose) or win points (12 = win) */
+export type ScoringMode = 'penalty' | 'win';
+
+/** Zero points (shutout) rule: award 6 points OR instant Сухой козёл (+1 game win, 0 pts to current game, game continues) */
+export type ShutoutRule = 'sixPoints' | 'dryKozel';
 
 export type CardFaceStyle = 'classic' | 'russian' | 'minimal';
 
@@ -43,21 +49,27 @@ export type CardBackStyle = 'crimson' | 'navy' | 'emerald' | 'obsidian';
 
 export type TrumpRevealStyle = 'openTop' | 'blindThree' | 'fourTableCards';
 
-export type TrumpSelectionMode = 'openTopAlways' | 'chooseStyle';
-
 export interface GameSettings {
   /** Top permanent trump: ♣7 («Кочерга») or ♣6 («Шаха») */
   topTrumpMode: TopTrumpMode;
-  /** Exact 30/90 rule: penalty4 (<=30 gets +4) or penalty2 (<30 gets +4, 30 gets +2) */
+  /** Play for penalty points (first to 12 loses) or win points (first to 12 wins) */
+  scoringMode: ScoringMode;
+  /** Zero-point shutout rule: 6 points or Сухой козёл (+1 game win, current game continues with +0 pts) */
+  shutoutRule: ShutoutRule;
+  /** Exact 30/90 rule: penalty4 (<=30 triggers 4 pts) or penalty2 (<30 triggers 4 pts, 30 triggers 2 pts) */
   even30Rule: Even30Rule;
-  /** Classic rule: catching opposing ♣Q with top trump (♣7/♣6) immediately penalizes +4 */
+  /** Allow optional Style 2: 3 cards blind choice on Round 2+ */
+  allowBlindThree: boolean;
+  /** Allow optional Style 3: 4 open table cards on Round 2+ */
+  allowFourTableCards: boolean;
+  /** Classic rule: catching opposing ♣Q with top trump (♣7/♣6) immediately awards 4 pts */
   catchQueenOfClubsRule: boolean;
-  /** Before each round: always open top card (default) or let starter choose from 3 reveal styles */
-  trumpSelectionMode: TrumpSelectionMode;
   /** Classic rule: player with exactly 1 trump may pass it to partner in exchange for 1 non-trump card */
   allowSingleTrumpSwap: boolean;
-  /** Target penalty points to lose the match (classic = 12) */
-  matchPenaltyLimit: number;
+  /** Show or hide live preliminary card points (0..120) during the round */
+  showPreliminaryRoundPoints: boolean;
+  /** Target score to finish a single game (classic = 12) */
+  matchScoreLimit: number;
   aiDifficulty: AiDifficulty;
   aiSpeed: AiSpeed;
   cardFaceStyle: CardFaceStyle;
@@ -83,6 +95,7 @@ export type RoundEndReason =
   | 'normal'
   | 'under30'
   | 'shutout'
+  | 'dryKozel'
   | 'eggs'
   | 'queenCaught';
 
@@ -92,12 +105,22 @@ export interface RoundSummary {
   teamBPoints: number;
   teamATricks: number;
   teamBTricks: number;
+  scoringMode: ScoringMode;
   reason: RoundEndReason;
+  /** Team that won the round (scored more card points, or caught opposing ♣Q) */
+  roundWinnerTeam: Team | null;
+  /** Team that lost the round */
   loserTeam: Team | null;
-  penaltyAwarded: number;
+  /** Team whose 0..12 score increased this round (loser in penalty mode, winner in win mode) */
+  scoredTeam: Team | null;
+  /** Points added to `scoredTeam` in the current game (0 on Eggs or Сухой козёл) */
+  scoreAwarded: number;
+  /** True if Сухой козёл granted +1 Game Win while current game continues with 0 pts added */
+  dryKozelWinner: Team | null;
   eggsApplied: number;
   eggsCarriedNext: number;
-  matchWinner: Team | null;
+  /** Set if the current 0..12 game reached 12 and ended */
+  gameWinner: Team | null;
 }
 
 export interface RevealedTableCard {
@@ -108,23 +131,15 @@ export interface RevealedTableCard {
 export interface TrumpRevealState {
   style: TrumpRevealStyle;
   chooserSeat: Seat;
-  /** Current shuffled 32-card deck being dealt for this reveal */
   deck: Card[];
-  /** Cards revealed face-up on the table during Style 1 or Style 3 */
   revealedCards: RevealedTableCard[];
-  /** Next index in `deck` for sequential dealing (Style 1 & Style 3) */
   nextDeckIndex: number;
-  /** Chooser's 3 blind cards in Style 2 */
   blindHand: Card[];
-  /** Partial hands dealt during Style 3 (7 hidden cards per revealed seat) */
   partialHands: Record<Seat, Card[]>;
-  /** True when ♣Q, top trump (♣7/♣6), or 3 consecutive high cards force a reshuffle */
   needsRedeal: boolean;
   redealReason: 'queenOfClubs' | 'topTrump' | 'threeHighCards' | null;
   redealCount: number;
-  /** Set once the trump suit has been decided */
   decidedTrump: Suit | null;
-  /** Waiting for human to pick suit in Style 2 */
   awaitingSuitChoice: boolean;
 }
 
@@ -141,7 +156,6 @@ export interface TrumpSwapState {
   receiverSeat: Seat;
   offeredTrump: Card;
   returnedCard: Card | null;
-  /** Whether the swapped cards are visible to the human player (Team A swaps only) */
   revealCardsToHuman: boolean;
   checkedSeats: Seat[];
   teamASwapped: boolean;
@@ -156,21 +170,17 @@ export type GamePhase =
   | 'playing'
   | 'trickComplete'
   | 'roundOver'
-  | 'matchOver';
+  | 'gameOver';
 
 export interface GameState {
   phase: GamePhase;
   roundNumber: number;
+  totalRoundsPlayed: number;
   trumpSuit: Suit;
-  /** Active top-trump mode locked for the current round */
   roundTopTrumpMode: TopTrumpMode;
-  /** Seat responsible for choosing trump / reveal style this round */
   trumpChooserSeat: Seat;
-  /** Non-null during `revealingTrump` phase */
   trumpReveal: TrumpRevealState | null;
-  /** Non-null during `trumpSwap` phase */
   trumpSwap: TrumpSwapState | null;
-  /** Last reveal style used (for status banner/UI feedback) */
   lastRevealStyle: TrumpRevealStyle | null;
   hands: Record<Seat, Card[]>;
   currentTrick: TrickPlay[];
@@ -182,8 +192,12 @@ export interface GameState {
   teamBRoundPoints: number;
   teamATricks: number;
   teamBTricks: number;
-  teamAPenalty: number;
-  teamBPenalty: number;
+  /** Current game score (0..12): penalty points in `penalty` mode, win points in `win` mode */
+  teamAScore: number;
+  teamBScore: number;
+  /** Cumulative games won across the entire session (includes Сухой козёл wins!) */
+  teamAGamesWon: number;
+  teamBGamesWon: number;
   pendingEggsBonus: number;
   lastRoundWinnerTeam: Team | null;
   lastRoundSummary: RoundSummary | null;

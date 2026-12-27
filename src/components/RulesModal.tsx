@@ -8,7 +8,15 @@ import {
   View,
 } from 'react-native';
 import { getOrderedTrumpCards } from '../game/rules';
-import { CardFaceStyle, Even30Rule, Language, Suit, TopTrumpMode } from '../game/types';
+import {
+  CardFaceStyle,
+  Even30Rule,
+  Language,
+  ScoringMode,
+  ShutoutRule,
+  Suit,
+  TopTrumpMode,
+} from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE } from '../theme/layout';
 import { PlayingCard } from './PlayingCard';
@@ -19,6 +27,8 @@ interface RulesModalProps {
   trumpSuit: Suit;
   topTrumpMode: TopTrumpMode;
   even30Rule: Even30Rule;
+  scoringMode: ScoringMode;
+  shutoutRule: ShutoutRule;
   faceStyle: CardFaceStyle;
   onClose: () => void;
 }
@@ -29,6 +39,8 @@ export const RulesModal: React.FC<RulesModalProps> = ({
   trumpSuit,
   topTrumpMode,
   even30Rule,
+  scoringMode,
+  shutoutRule,
   faceStyle,
   onClose,
 }) => {
@@ -36,7 +48,9 @@ export const RulesModal: React.FC<RulesModalProps> = ({
   const trumps = getOrderedTrumpCards(trumpSuit, topTrumpMode);
   const scoringBullets = t.rulesScoringBullets(
     topTrumpMode,
-    even30Rule === 'penalty4'
+    even30Rule === 'penalty4',
+    scoringMode,
+    shutoutRule
   );
 
   return (
@@ -91,7 +105,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
               <Text style={styles.infoCardText}>{t.rulesPointsBody}</Text>
             </View>
 
-            <Text style={styles.sectionTitle}>{t.rulesScoringTitle}</Text>
+            <Text style={styles.sectionTitle}>{t.rulesScoringTitle(scoringMode)}</Text>
             <View style={styles.bullets}>
               {scoringBullets.map((line, i) => (
                 <Text key={i} style={styles.bulletLine}>

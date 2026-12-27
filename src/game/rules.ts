@@ -8,11 +8,14 @@ import {
   RevealedTableCard,
   RoundEndReason,
   RoundSummary,
+  ScoringMode,
   Seat,
+  ShutoutRule,
   Suit,
   Team,
   TopTrumpMode,
   TrickPlay,
+  TrumpRevealStyle,
 } from './types';
 
 export const SUITS: readonly Suit[] = ['clubs', 'spades', 'hearts', 'diamonds'];
@@ -20,11 +23,15 @@ export const BASE_RANKS: readonly Rank[] = ['7', '8', '9', '10', 'J', 'Q', 'K', 
 
 export const DEFAULT_SETTINGS: GameSettings = {
   topTrumpMode: 'seven',
+  scoringMode: 'penalty',
+  shutoutRule: 'sixPoints',
   even30Rule: 'penalty4',
+  allowBlindThree: true,
+  allowFourTableCards: true,
   catchQueenOfClubsRule: true,
-  trumpSelectionMode: 'openTopAlways',
   allowSingleTrumpSwap: true,
-  matchPenaltyLimit: 12,
+  showPreliminaryRoundPoints: true,
+  matchScoreLimit: 12,
   aiDifficulty: 'medium',
   aiSpeed: 'normal',
   cardFaceStyle: 'classic',
@@ -69,11 +76,6 @@ export function createCard(suit: Suit, rank: Rank): Card {
   return { id: `${rank}_${suit}`, suit, rank };
 }
 
-/**
- * Creates the 32-card Kozel deck:
- * - `seven` mode («Кочерга»): standard 7..A across all 4 suits (♣7 is highest trump)
- * - `six` mode («Шаха»): ♣6 replaces ♣7 so the deck stays 32 cards (8 per player, 120 pts) with ♣6 as highest trump
- */
 export function createDeck(topTrumpMode: TopTrumpMode = 'seven'): Card[] {
   const deck: Card[] = [];
   for (const suit of SUITS) {
@@ -119,11 +121,6 @@ export function getTopTrumpRank(topTrumpMode: TopTrumpMode = 'seven'): Rank {
   return topTrumpMode === 'six' ? '6' : '7';
 }
 
-/**
- * Checks whether a card is the supreme top trump:
- * - ♣7 («Кочерга») in `seven` mode
- * - ♣6 («Шаха») in `six` mode
- */
 export function isTopTrump(
   card: Card,
   topTrumpMode: TopTrumpMode = 'seven'
@@ -131,7 +128,6 @@ export function isTopTrump(
   return card.suit === 'clubs' && card.rank === getTopTrumpRank(topTrumpMode);
 }
 
-/** Backwards-compatible alias */
 export function isKocherga(
   card: Card,
   topTrumpMode: TopTrumpMode = 'seven'
@@ -165,12 +161,19 @@ export function getImmediateReshuffleReason(
 }
 
 /**
- * Determines whether a card is a trump under Kozel rules:
- * - Top trump (♣7 Кочерга or ♣6 Шаха) is ALWAYS the highest trump
- * - All four Queens (♣Q > ♠Q > ♥Q > ♦Q)
- * - All four Jacks (♣J > ♠J > ♥J > ♦J)
- * - All remaining cards of the active trumpSuit
+ * Returns the list of allowed reveal styles for Round 2+.
+ * Open Top Card (`openTop`) is always available; `blindThree` and `fourTableCards`
+ * are individually toggleable in Settings.
  */
+export function getAllowedRevealStyles(
+  settings: Pick<GameSettings, 'allowBlindThree' | 'allowFourTableCards'>
+): TrumpRevealStyle[] {
+  const styles: TrumpRevealStyle[] = ['openTop'];
+  if (settings.allowBlindThree) styles.push('blindThree');
+  if (settings.allowFourTableCards) styles.push('fourTableCards');
+  return styles;
+}
+
 export function isTrump(
   card: Card,
   trumpSuit: Suit = 'clubs',
@@ -189,13 +192,6 @@ export function getEffectiveSuit(
   return isTrump(card, trumpSuit, topTrumpMode) ? 'trump' : card.suit;
 }
 
-/**
- * Strict integer power value for trumps (higher = stronger), or 0 for non-trumps.
- * Order (highest to lowest):
- * Top trump ♣7/♣6 (100) > ♣Q (84) > ♠Q (83) > ♥Q (82) > ♦Q (81) >
- * ♣J (74) > ♠J (73) > ♥J (72) > ♦J (71) >
- * trumpSuit A (57) > 10 (56) > K (55) > 9 (54) > 8 (53) > 7 (52)
- */
 export function getTrumpPower(
   card: Card,
   trumpSuit: Suit = 'clubs',
@@ -236,10 +232,6 @@ export function getOrderedTrumpCards(
     );
 }
 
-/**
- * Sort a player's hand: trumps on the left (strongest to weakest),
- * followed by plain suits grouped by suit & strength.
- */
 export function sortHand(
   hand: Card[],
   trumpSuit: Suit = 'clubs',
@@ -269,10 +261,6 @@ export function sortHand(
   });
 }
 
-/**
- * Sort a hand before trump suit is decided (during Round 1 ♣J pick or Style 2 blind 3 cards):
- * Put top trump & Queens/Jacks on left, then group remaining suits.
- */
 export function sortHandPreTrump(
   hand: Card[],
   topTrumpMode: TopTrumpMode = 'seven'
@@ -284,8 +272,8 @@ export function sortHandPreTrump(
     diamonds: 4,
   };
   return [...hand].sort((a, b) => {
-    const aPerm = isTopTrump(a, topTrumpMode) || isPermanentFaceCard(a);
-    const bPerm = isTopTrump(b, topTrumpMode) || isPermanentFaceCard(b);
+    const aPerm = isTopTrump(a, topTrumpMode) || isPermanentFaceCard(a, topTrumpMode);
+    const bPerm = isTopTrump(b, topTrumpMode) || isPermanentFaceCard(b, topTrumpMode);
     if (aPerm && bPerm) {
       return (
         getTrumpPower(b, 'clubs', topTrumpMode) -
@@ -307,10 +295,6 @@ export function getTrumpCardsInHand(
   return hand.filter((c) => isTrump(c, trumpSuit, topTrumpMode));
 }
 
-/**
- * Cards legal to give back when receiving a partner's last trump:
- * Must return a non-trump card if holding any; only if all cards are trumps may a trump be returned.
- */
 export function getLegalSwapReturnCards(
   hand: Card[],
   trumpSuit: Suit = 'clubs',
@@ -324,9 +308,16 @@ export function getLegalMoves(
   hand: Card[],
   currentTrick: TrickPlay[],
   trumpSuit: Suit = 'clubs',
-  topTrumpMode: TopTrumpMode = 'seven'
+  topTrumpMode: TopTrumpMode = 'seven',
+  canLeadTrump = true
 ): Card[] {
   if (currentTrick.length === 0) {
+    if (!canLeadTrump) {
+      const nonTrumps = hand.filter((c) => !isTrump(c, trumpSuit, topTrumpMode));
+      if (nonTrumps.length > 0) {
+        return nonTrumps;
+      }
+    }
     return [...hand];
   }
   const ledSuit = getEffectiveSuit(currentTrick[0].card, trumpSuit, topTrumpMode);
@@ -341,11 +332,23 @@ export function isCardPlayable(
   hand: Card[],
   currentTrick: TrickPlay[],
   trumpSuit: Suit = 'clubs',
-  topTrumpMode: TopTrumpMode = 'seven'
+  topTrumpMode: TopTrumpMode = 'seven',
+  canLeadTrump = true
 ): boolean {
-  return getLegalMoves(hand, currentTrick, trumpSuit, topTrumpMode).some(
-    (c) => c.id === card.id
-  );
+  return getLegalMoves(
+    hand,
+    currentTrick,
+    trumpSuit,
+    topTrumpMode,
+    canLeadTrump
+  ).some((c) => c.id === card.id);
+}
+
+/**
+ * Returns true if `seat` belongs to the team that owns the trump this round.
+ */
+export function isSeatTrumpOwner(seat: Seat, trumpChooserSeat: Seat): boolean {
+  return getTeamForSeat(seat) === getTeamForSeat(trumpChooserSeat);
 }
 
 export function getCurrentTrickWinner(
@@ -412,7 +415,7 @@ export function resolveTrick(
 
 /**
  * Finds the seat holding the Jack of Clubs (♣J / «трефовый валет»)
- * who gets to choose the first trump suit at the start of a match.
+ * who ALWAYS chooses the first trump suit on Round 1.
  */
 export function findJackOfClubsHolder(hands: Record<Seat, Card[]>): Seat {
   for (const seat of [0, 1, 2, 3] as Seat[]) {
@@ -423,32 +426,6 @@ export function findJackOfClubsHolder(hands: Record<Seat, Card[]>): Seat {
   return 0;
 }
 
-export function findLowestTrumpHolder(
-  hands: Record<Seat, Card[]>,
-  trumpSuit: Suit = 'clubs',
-  topTrumpMode: TopTrumpMode = 'seven'
-): Seat {
-  let lowestSeat: Seat = 0;
-  let lowestPower = Number.POSITIVE_INFINITY;
-
-  ([0, 1, 2, 3] as Seat[]).forEach((seat) => {
-    for (const card of hands[seat]) {
-      const power = getTrumpPower(card, trumpSuit, topTrumpMode);
-      if (power > 0 && power < lowestPower) {
-        lowestPower = power;
-        lowestSeat = seat;
-      }
-    }
-  });
-  return lowestSeat;
-}
-
-/**
- * Style 3 trump determination from the 4 revealed table cards:
- * - Excludes Queens & Jacks (permanent trumps). If all 4 are J/Q, returns null (redeal).
- * - Suit appearing most frequently among the remaining cards wins.
- * - Tie-breaker: highest plain rank (A > 10 > K > 9 > 8 > 7 > 6), then suit priority (♣ > ♠ > ♥ > ♦).
- */
 export function decideTrumpFromFourCards(
   revealed: RevealedTableCard[],
   topTrumpMode: TopTrumpMode = 'seven'
@@ -502,14 +479,14 @@ export function decideTrumpFromFourCards(
 }
 
 /**
- * Computes classic Kozel round penalty points:
- * - 60:60 ("яйца" / eggs): 0 immediate penalty, +2 bonus carried to next round's loser
- * - Loser took 0 tricks ("всухую"): +6 penalty (+ carried eggs)
- * - Loser under-30 threshold:
- *   - `even30Rule === 'penalty4'`: loserPoints <= 30 → +4 penalty
- *   - `even30Rule === 'penalty2'`: loserPoints < 30 → +4 penalty (exact 30 → +2 penalty)
- * - Otherwise (< 60 pts): +2 penalty (+ carried eggs)
- * - Immediate top trump catches ♣Q: +4 penalty to caught team (+ carried eggs)
+ * Evaluates a completed round under either:
+ * - `scoringMode: 'penalty'`: losing team receives 2/4/6 penalty points; reaching 12 loses the game (+1 game win to opponent)
+ * - `scoringMode: 'win'`: winning team receives 2/4/6 win points; reaching 12 wins the game (+1 game win to them)
+ *
+ * And under either `shutoutRule`:
+ * - `sixPoints`: 0 card points awards 6 points (+ carried Eggs)
+ * - `dryKozel` («Сухой козёл»): 0 card points immediately awards +1 Game Win to the round winner,
+ *   while adding 0 points to the current game so the current game continues!
  */
 export function evaluateRoundOutcome(params: {
   roundNumber: number;
@@ -517,16 +494,22 @@ export function evaluateRoundOutcome(params: {
   teamBPoints: number;
   teamATricks: number;
   teamBTricks: number;
-  teamAPenalty: number;
-  teamBPenalty: number;
+  teamAScore: number;
+  teamBScore: number;
+  teamAGamesWon: number;
+  teamBGamesWon: number;
   pendingEggsBonus: number;
-  matchPenaltyLimit: number;
+  matchScoreLimit: number;
+  scoringMode?: ScoringMode;
+  shutoutRule?: ShutoutRule;
   even30Rule?: Even30Rule;
   caughtQueenTeam?: Team | null;
 }): {
   summary: RoundSummary;
-  nextTeamAPenalty: number;
-  nextTeamBPenalty: number;
+  nextTeamAScore: number;
+  nextTeamBScore: number;
+  nextTeamAGamesWon: number;
+  nextTeamBGamesWon: number;
   nextPendingEggsBonus: number;
 } {
   const {
@@ -535,66 +518,110 @@ export function evaluateRoundOutcome(params: {
     teamBPoints,
     teamATricks,
     teamBTricks,
-    teamAPenalty,
-    teamBPenalty,
+    teamAScore,
+    teamBScore,
+    teamAGamesWon,
+    teamBGamesWon,
     pendingEggsBonus,
-    matchPenaltyLimit,
+    matchScoreLimit,
+    scoringMode = 'penalty',
+    shutoutRule = 'sixPoints',
     even30Rule = 'penalty4',
     caughtQueenTeam = null,
   } = params;
 
   let reason: RoundEndReason;
+  let roundWinnerTeam: Team | null = null;
   let loserTeam: Team | null = null;
-  let basePenalty = 0;
+  let scoredTeam: Team | null = null;
+  let basePoints = 0;
   let eggsApplied = 0;
   let nextPendingEggsBonus = pendingEggsBonus;
+  let dryKozelWinner: Team | null = null;
 
   if (caughtQueenTeam) {
     reason = 'queenCaught';
     loserTeam = caughtQueenTeam;
-    basePenalty = 4;
+    roundWinnerTeam = caughtQueenTeam === 'A' ? 'B' : 'A';
+    scoredTeam = scoringMode === 'penalty' ? loserTeam : roundWinnerTeam;
+    basePoints = 4;
     eggsApplied = pendingEggsBonus;
     nextPendingEggsBonus = 0;
   } else if (teamAPoints === 60 && teamBPoints === 60) {
     reason = 'eggs';
+    roundWinnerTeam = null;
     loserTeam = null;
-    basePenalty = 0;
+    scoredTeam = null;
+    basePoints = 0;
     eggsApplied = 0;
     nextPendingEggsBonus = pendingEggsBonus + 2;
   } else {
     loserTeam = teamAPoints < teamBPoints ? 'A' : 'B';
+    roundWinnerTeam = loserTeam === 'A' ? 'B' : 'A';
     const loserPoints = loserTeam === 'A' ? teamAPoints : teamBPoints;
     const loserTricks = loserTeam === 'A' ? teamATricks : teamBTricks;
 
+    const isNoPoints = loserPoints === 0 || loserTricks === 0;
     const isUnder30 =
       even30Rule === 'penalty4' ? loserPoints <= 30 : loserPoints < 30;
 
-    if (loserTricks === 0) {
+    if (isNoPoints && shutoutRule === 'dryKozel') {
+      // Сухой козёл: +1 game win immediately, 0 pts added to current game, current game continues!
+      reason = 'dryKozel';
+      dryKozelWinner = roundWinnerTeam;
+      scoredTeam = null;
+      basePoints = 0;
+      eggsApplied = 0;
+      // Preserve any pending eggs for the continuing game
+      nextPendingEggsBonus = pendingEggsBonus;
+    } else if (isNoPoints) {
       reason = 'shutout';
-      basePenalty = 6;
+      scoredTeam = scoringMode === 'penalty' ? loserTeam : roundWinnerTeam;
+      basePoints = 6;
+      eggsApplied = pendingEggsBonus;
+      nextPendingEggsBonus = 0;
     } else if (isUnder30) {
       reason = 'under30';
-      basePenalty = 4;
+      scoredTeam = scoringMode === 'penalty' ? loserTeam : roundWinnerTeam;
+      basePoints = 4;
+      eggsApplied = pendingEggsBonus;
+      nextPendingEggsBonus = 0;
     } else {
       reason = 'normal';
-      basePenalty = 2;
+      scoredTeam = scoringMode === 'penalty' ? loserTeam : roundWinnerTeam;
+      basePoints = 2;
+      eggsApplied = pendingEggsBonus;
+      nextPendingEggsBonus = 0;
     }
-    eggsApplied = pendingEggsBonus;
-    nextPendingEggsBonus = 0;
   }
 
-  const totalPenalty = basePenalty + eggsApplied;
-  const nextTeamAPenalty =
-    loserTeam === 'A' ? teamAPenalty + totalPenalty : teamAPenalty;
-  const nextTeamBPenalty =
-    loserTeam === 'B' ? teamBPenalty + totalPenalty : teamBPenalty;
+  const scoreAwarded = basePoints + eggsApplied;
+  const nextTeamAScore =
+    scoredTeam === 'A' ? teamAScore + scoreAwarded : teamAScore;
+  const nextTeamBScore =
+    scoredTeam === 'B' ? teamBScore + scoreAwarded : teamBScore;
 
-  let matchWinner: Team | null = null;
-  if (nextTeamAPenalty >= matchPenaltyLimit) {
-    matchWinner = 'B';
-  } else if (nextTeamBPenalty >= matchPenaltyLimit) {
-    matchWinner = 'A';
+  let gameWinner: Team | null = null;
+  if (scoringMode === 'penalty') {
+    if (nextTeamAScore >= matchScoreLimit) {
+      gameWinner = 'B';
+    } else if (nextTeamBScore >= matchScoreLimit) {
+      gameWinner = 'A';
+    }
+  } else {
+    if (nextTeamAScore >= matchScoreLimit) {
+      gameWinner = 'A';
+    } else if (nextTeamBScore >= matchScoreLimit) {
+      gameWinner = 'B';
+    }
   }
+
+  let nextTeamAGamesWon = teamAGamesWon;
+  let nextTeamBGamesWon = teamBGamesWon;
+  if (dryKozelWinner === 'A') nextTeamAGamesWon += 1;
+  if (dryKozelWinner === 'B') nextTeamBGamesWon += 1;
+  if (gameWinner === 'A') nextTeamAGamesWon += 1;
+  if (gameWinner === 'B') nextTeamBGamesWon += 1;
 
   return {
     summary: {
@@ -603,15 +630,21 @@ export function evaluateRoundOutcome(params: {
       teamBPoints,
       teamATricks,
       teamBTricks,
+      scoringMode,
       reason,
+      roundWinnerTeam,
       loserTeam,
-      penaltyAwarded: totalPenalty,
+      scoredTeam,
+      scoreAwarded,
+      dryKozelWinner,
       eggsApplied,
       eggsCarriedNext: nextPendingEggsBonus,
-      matchWinner,
+      gameWinner,
     },
-    nextTeamAPenalty,
-    nextTeamBPenalty,
+    nextTeamAScore,
+    nextTeamBScore,
+    nextTeamAGamesWon,
+    nextTeamBGamesWon,
     nextPendingEggsBonus,
   };
 }

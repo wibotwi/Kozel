@@ -12,6 +12,7 @@ import { CardBack, PlayingCard } from '../components/PlayingCard';
 import { RoundSummaryModal } from '../components/RoundSummaryModal';
 import { RulesModal } from '../components/RulesModal';
 import { ScoreboardBar } from '../components/ScoreboardBar';
+import { SessionEndModal } from '../components/SessionEndModal';
 import { SettingsModal } from '../components/SettingsModal';
 import {
   chooseAiCard,
@@ -31,11 +32,18 @@ import {
   pickBlindThreeTrump,
   playCard,
   selectFirstTrump,
+  startNewSession,
   startNextRound,
   startTrumpReveal,
   updateSettings,
 } from '../game/engine';
-import { getLegalMoves, getLegalSwapReturnCards, SUITS } from '../game/rules';
+import {
+  getAllowedRevealStyles,
+  getLegalMoves,
+  getLegalSwapReturnCards,
+  isSeatTrumpOwner,
+  SUITS,
+} from '../game/rules';
 import {
   AiSpeed,
   GameSettings,
@@ -87,6 +95,7 @@ export const GameTableScreen: React.FC = () => {
   const [state, setState] = useState<GameState>(() => createNewMatch());
   const [rulesVisible, setRulesVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [sessionEndVisible, setSessionEndVisible] = useState(false);
 
   const layout = useTableLayout();
   const t = TRANSLATIONS[state.settings.language];
@@ -97,6 +106,7 @@ export const GameTableScreen: React.FC = () => {
   const isPickingSwapReturn =
     state.phase === 'trumpSwap' &&
     state.trumpSwap?.step === 'humanPickReturnCard';
+  const humanCanLeadTrump = isSeatTrumpOwner(0, state.trumpChooserSeat);
 
   const playableIds = useMemo(() => {
     if (isPickingSwapReturn) {
@@ -112,19 +122,21 @@ export const GameTableScreen: React.FC = () => {
       state.hands[0],
       state.currentTrick,
       state.trumpSuit,
-      state.roundTopTrumpMode
+      state.roundTopTrumpMode,
+      humanCanLeadTrump
     );
     return new Set(legal.map((c) => c.id));
   }, [
     isHumanTurn,
     isPickingSwapReturn,
+    humanCanLeadTrump,
     state.hands,
     state.currentTrick,
     state.trumpSuit,
     state.roundTopTrumpMode,
   ]);
 
-  // 1. Round 1 AI ♣J trump choice (when in chooseStyle mode)
+  // 1. Round 1 AI ♣J trump choice
   useEffect(() => {
     if (state.phase !== 'chooseFirstTrump' || state.trumpChooserSeat === 0) return;
     const timer = setTimeout(() => {
@@ -143,7 +155,7 @@ export const GameTableScreen: React.FC = () => {
     return () => clearTimeout(timer);
   }, [state.phase, state.trumpChooserSeat, state.settings.aiSpeed]);
 
-  // 2. Round 2+ AI picks reveal style (95% Style 1, 2.5% Style 2, 2.5% Style 3)
+  // 2. Round 2+ AI picks among enabled reveal styles (95% Open Top, 2.5% Blind 3, 2.5% 4 Cards)
   useEffect(() => {
     if (state.phase !== 'chooseRevealStyle' || state.trumpChooserSeat === 0) return;
     const timer = setTimeout(() => {
@@ -151,7 +163,11 @@ export const GameTableScreen: React.FC = () => {
         if (prev.phase !== 'chooseRevealStyle' || prev.trumpChooserSeat === 0) {
           return prev;
         }
-        const style = chooseAiTrumpRevealStyle();
+        const style = chooseAiTrumpRevealStyle(
+          Math.random,
+          prev.settings.allowBlindThree,
+          prev.settings.allowFourTableCards
+        );
         return startTrumpReveal(prev, style);
       });
     }, BOT_DELAY_MS[state.settings.aiSpeed] + 180);
@@ -319,20 +335,17 @@ export const GameTableScreen: React.FC = () => {
     setState((prev) => startNextRound(prev));
   }, []);
 
-  const handleToggleLanguage = useCallback(() => {
-    setState((prev) =>
-      updateSettings(prev, {
-        language: prev.settings.language === 'ru' ? 'en' : 'ru',
-      })
-    );
-  }, []);
-
   const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
     setState((prev) => updateSettings(prev, patch));
   }, []);
 
-  const handleNewMatch = useCallback(() => {
-    setState((prev) => createNewMatch(prev.settings));
+  const handleNewSession = useCallback(() => {
+    setSessionEndVisible(false);
+    setState((prev) => startNewSession(prev));
+  }, []);
+
+  const handleOpenEndGame = useCallback(() => {
+    setSessionEndVisible(true);
   }, []);
 
   const trickBySeat = useMemo(() => {
@@ -415,7 +428,9 @@ export const GameTableScreen: React.FC = () => {
       statusBanner = t.queenCaughtBanner(winnerName, state.roundTopTrumpMode);
       statusHighlight = true;
     } else {
-      statusBanner = t.trickWonBy(winnerName, trick.points);
+      statusBanner = state.settings.showPreliminaryRoundPoints
+        ? t.trickWonBy(winnerName, trick.points)
+        : t.trickWonNoPoints(winnerName);
       statusHighlight = trick.winnerTeam === 'A';
     }
   } else if (state.phase === 'playing' && state.currentTurn !== 0) {
@@ -464,9 +479,6 @@ export const GameTableScreen: React.FC = () => {
           >
             {t.seatNames[seat]}
           </Text>
-          <View style={styles.countChip}>
-            <Text style={styles.countText}>{t.cardsLeft(count)}</Text>
-          </View>
         </View>
 
         {miniCount > 0 && (
@@ -565,13 +577,9 @@ export const GameTableScreen: React.FC = () => {
       );
     }
 
-    // Phase: Round 2+ human picks one of the 3 reveal styles
+    // Phase: Round 2+ human picks among enabled reveal styles
     if (state.phase === 'chooseRevealStyle' && state.trumpChooserSeat === 0) {
-      const stylesList: TrumpRevealStyle[] = [
-        'openTop',
-        'blindThree',
-        'fourTableCards',
-      ];
+      const stylesList = getAllowedRevealStyles(state.settings);
       return (
         <View style={styles.promptPanel}>
           <Text style={styles.promptTitle}>{t.chooseStyleYourTitle}</Text>
@@ -993,9 +1001,9 @@ export const GameTableScreen: React.FC = () => {
       <ScoreboardBar
         state={state}
         layout={layout}
-        onToggleLanguage={handleToggleLanguage}
         onOpenRules={() => setRulesVisible(true)}
         onOpenSettings={() => setSettingsVisible(true)}
+        onEndGame={handleOpenEndGame}
       />
 
       {/* Felt Table Surface */}
@@ -1084,6 +1092,8 @@ export const GameTableScreen: React.FC = () => {
         trumpSuit={state.trumpSuit}
         topTrumpMode={state.roundTopTrumpMode}
         even30Rule={state.settings.even30Rule}
+        scoringMode={state.settings.scoringMode}
+        shutoutRule={state.settings.shutoutRule}
         faceStyle={faceStyle}
         onClose={() => setRulesVisible(false)}
       />
@@ -1092,13 +1102,21 @@ export const GameTableScreen: React.FC = () => {
         visible={settingsVisible}
         settings={state.settings}
         onUpdate={handleUpdateSettings}
-        onNewMatch={handleNewMatch}
+        onNewMatch={handleNewSession}
         onClose={() => setSettingsVisible(false)}
       />
 
       <RoundSummaryModal
         state={state}
         onContinue={handleContinueAfterRound}
+        onEndGame={handleOpenEndGame}
+      />
+
+      <SessionEndModal
+        visible={sessionEndVisible}
+        state={state}
+        onNewSession={handleNewSession}
+        onResume={() => setSessionEndVisible(false)}
       />
     </SafeAreaView>
   );

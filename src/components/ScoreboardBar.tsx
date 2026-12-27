@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { getTeamForSeat } from '../game/rules';
 import { GameState, Language } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE, TableLayout } from '../theme/layout';
@@ -7,22 +8,24 @@ import { PALETTE, TableLayout } from '../theme/layout';
 interface ScoreboardBarProps {
   state: GameState;
   layout: TableLayout;
-  onToggleLanguage: () => void;
   onOpenRules: () => void;
   onOpenSettings: () => void;
+  onEndGame: () => void;
 }
 
 export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
   state,
   layout,
-  onToggleLanguage,
   onOpenRules,
   onOpenSettings,
+  onEndGame,
 }) => {
   const lang: Language = state.settings.language;
   const t = TRANSLATIONS[lang];
-  const limit = state.settings.matchPenaltyLimit;
+  const limit = state.settings.matchScoreLimit;
   const compact = layout.isCompactPhone && !layout.isLandscape;
+  const trumpOwnerTeam = getTeamForSeat(state.trumpChooserSeat);
+  const showPrelim = state.settings.showPreliminaryRoundPoints;
 
   const trumpPending =
     state.phase === 'chooseFirstTrump' ||
@@ -37,21 +40,36 @@ export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
   return (
     <View style={[styles.container, { maxWidth: layout.tableMaxWidth }]}>
       {/* Left: Team A (You & Partner) */}
-      <View style={[styles.teamBox, styles.teamABox]}>
+      <View
+        style={[
+          styles.teamBox,
+          styles.teamABox,
+          trumpOwnerTeam === 'A' && styles.trumpOwnerBox,
+        ]}
+      >
         <View style={styles.teamHeader}>
           <View style={[styles.dot, { backgroundColor: PALETTE.teamABadge }]} />
-          <Text style={[styles.teamLabel, compact && styles.teamLabelCompact]} numberOfLines={1}>
+          {trumpOwnerTeam === 'A' && <Text style={styles.trumpStar}>★</Text>}
+          <Text
+            style={[styles.teamLabel, compact && styles.teamLabelCompact]}
+            numberOfLines={1}
+          >
             {t.teamYou}
           </Text>
+          <View style={styles.winsPill}>
+            <Text style={styles.winsText}>🏆{state.teamAGamesWon}</Text>
+          </View>
         </View>
         <View style={styles.metricsRow}>
           <Text style={styles.penaltyScore}>
-            {state.teamAPenalty}
+            {state.teamAScore}
             <Text style={styles.penaltyLimit}>/{limit}</Text>
           </Text>
-          <View style={styles.pillPoints}>
-            <Text style={styles.pillPointsText}>{state.teamARoundPoints}</Text>
-          </View>
+          {showPrelim && (
+            <View style={styles.pillPoints}>
+              <Text style={styles.pillPointsText}>{state.teamARoundPoints}</Text>
+            </View>
+          )}
         </View>
       </View>
 
@@ -107,27 +125,46 @@ export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
 
       {/* Right: Team B + Action Icons */}
       <View style={styles.rightCluster}>
-        <View style={[styles.teamBox, styles.teamBBox]}>
+        <View
+          style={[
+            styles.teamBox,
+            styles.teamBBox,
+            trumpOwnerTeam === 'B' && styles.trumpOwnerBox,
+          ]}
+        >
           <View style={styles.teamHeader}>
             <View style={[styles.dot, { backgroundColor: PALETTE.teamBBadge }]} />
-            <Text style={[styles.teamLabel, compact && styles.teamLabelCompact]} numberOfLines={1}>
+            {trumpOwnerTeam === 'B' && <Text style={styles.trumpStar}>★</Text>}
+            <Text
+              style={[styles.teamLabel, compact && styles.teamLabelCompact]}
+              numberOfLines={1}
+            >
               {t.teamOpponents}
             </Text>
+            <View style={styles.winsPill}>
+              <Text style={styles.winsText}>🏆{state.teamBGamesWon}</Text>
+            </View>
           </View>
           <View style={styles.metricsRow}>
             <Text style={styles.penaltyScore}>
-              {state.teamBPenalty}
+              {state.teamBScore}
               <Text style={styles.penaltyLimit}>/{limit}</Text>
             </Text>
-            <View style={styles.pillPoints}>
-              <Text style={styles.pillPointsText}>{state.teamBRoundPoints}</Text>
-            </View>
+            {showPrelim && (
+              <View style={styles.pillPoints}>
+                <Text style={styles.pillPointsText}>{state.teamBRoundPoints}</Text>
+              </View>
+            )}
           </View>
         </View>
 
         <View style={styles.actionsColumn}>
-          <Pressable onPress={onToggleLanguage} style={styles.iconBtn} hitSlop={6}>
-            <Text style={styles.iconBtnText}>{lang === 'ru' ? 'EN' : 'RU'}</Text>
+          <Pressable
+            onPress={onEndGame}
+            style={[styles.iconBtn, styles.endBtn]}
+            hitSlop={6}
+          >
+            <Text style={styles.endBtnText}>{t.endGameBtn}</Text>
           </Pressable>
           <View style={styles.actionsRow}>
             <Pressable onPress={onOpenRules} style={styles.iconBtn} hitSlop={6}>
@@ -159,9 +196,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: PALETTE.surfaceBorder,
     borderRadius: 12,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 5,
-    minWidth: 96,
+    minWidth: 100,
   },
   teamABox: {
     borderLeftWidth: 3,
@@ -171,23 +208,44 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: PALETTE.teamBBadge,
   },
+  trumpOwnerBox: {
+    borderColor: 'rgba(229, 185, 78, 0.55)',
+  },
+  trumpStar: {
+    color: PALETTE.gold,
+    fontSize: 12,
+    fontWeight: '900',
+  },
   teamHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   teamLabel: {
     color: PALETTE.textSecondary,
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '600',
+    flexShrink: 1,
   },
   teamLabelCompact: {
+    fontSize: 9.5,
+  },
+  winsPill: {
+    marginLeft: 'auto',
+    backgroundColor: 'rgba(229, 185, 78, 0.18)',
+    borderRadius: 6,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+  },
+  winsText: {
+    color: PALETTE.goldSoft,
     fontSize: 10,
+    fontWeight: '800',
   },
   metricsRow: {
     flexDirection: 'row',
@@ -221,11 +279,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 80,
+    minWidth: 76,
   },
   roundText: {
     color: PALETTE.textPrimary,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     letterSpacing: 0.3,
   },
@@ -300,5 +358,15 @@ const styles = StyleSheet.create({
     color: PALETTE.textPrimary,
     fontSize: 11,
     fontWeight: '700',
+  },
+  endBtn: {
+    borderColor: 'rgba(229, 185, 78, 0.5)',
+    backgroundColor: 'rgba(229, 185, 78, 0.16)',
+    paddingHorizontal: 8,
+  },
+  endBtnText: {
+    color: PALETTE.goldSoft,
+    fontSize: 10.5,
+    fontWeight: '800',
   },
 });

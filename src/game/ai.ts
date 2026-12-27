@@ -9,6 +9,7 @@ import {
   getTopTrumpRank,
   getTrumpPower,
   isPermanentFaceCard,
+  isSeatTrumpOwner,
   isTopTrump,
   isTrump,
   PLAIN_RANK_STRENGTH,
@@ -37,18 +38,19 @@ function hasCardBeenPlayed(
 }
 
 /**
- * AI chooses one of the 3 trump reveal styles with exact probabilities:
- * - 95.0% Style 1: Open top card (`openTop`)
- * -  2.5% Style 2: 3 cards blind choice (`blindThree`)
- * -  2.5% Style 3: 4 sequential table cards (`fourTableCards`)
+ * AI chooses among the allowed trump reveal styles:
+ * - Both B2 & B3 allowed: 95.0% Open Top (`openTop`), 2.5% Blind 3 (`blindThree`), 2.5% 4 Table Cards (`fourTableCards`)
+ * - If either B2 or B3 is disabled in settings, its 2.5% weight rolls into Open Top (`openTop`).
  */
 export function chooseAiTrumpRevealStyle(
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  allowBlindThree = true,
+  allowFourTableCards = true
 ): TrumpRevealStyle {
   const r = rng();
-  if (r < 0.95) return 'openTop';
-  if (r < 0.975) return 'blindThree';
-  return 'fourTableCards';
+  if (allowBlindThree && r >= 0.95 && r < 0.975) return 'blindThree';
+  if (allowFourTableCards && r >= 0.975) return 'fourTableCards';
+  return 'openTop';
 }
 
 /**
@@ -164,7 +166,14 @@ export function chooseAiCard(
   const hand = state.hands[seat];
   const trumpSuit = state.trumpSuit;
   const topMode = state.roundTopTrumpMode;
-  const legal = getLegalMoves(hand, state.currentTrick, trumpSuit, topMode);
+  const canLeadTrump = isSeatTrumpOwner(seat, state.trumpChooserSeat);
+  const legal = getLegalMoves(
+    hand,
+    state.currentTrick,
+    trumpSuit,
+    topMode,
+    canLeadTrump
+  );
 
   if (legal.length === 1) {
     return legal[0];

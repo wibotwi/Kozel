@@ -111,11 +111,13 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
     ? PALETTE.gold
     : highlighted
       ? PALETTE.goldSoft
-      : trump
-        ? '#D9B154'
-        : faceStyle === 'russian'
-          ? '#CBB993'
-          : PALETTE.cardBorder;
+      : playable
+        ? '#F6DF98'
+        : trump
+          ? '#D9B154'
+          : faceStyle === 'russian'
+            ? '#CBB993'
+            : PALETTE.cardBorder;
 
   const content = (
     <View
@@ -127,9 +129,13 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
           backgroundColor: paperColor,
           borderRadius: cornerRadius,
           borderColor,
-          borderWidth: topCard || highlighted ? 2 : trump ? 1.5 : 1,
-          opacity: dimmed ? 0.5 : 1,
-          transform: [{ translateY: selected ? -12 : playable ? -4 : 0 }],
+          borderWidth: topCard || highlighted || playable ? 2 : trump ? 1.5 : 1,
+          opacity: dimmed ? 0.36 : 1,
+          transform: [
+            {
+              translateY: selected ? -16 : playable ? -12 : dimmed ? 4 : 0,
+            },
+          ],
         },
         topCard && styles.kochergaGlow,
         style,
