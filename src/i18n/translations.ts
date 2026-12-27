@@ -42,10 +42,10 @@ export interface Translations {
 
   // Round & Game Over
   roundOverTitle: string;
-  gameOverWinTitle: string;
-  gameOverLoseTitle: string;
-  gameOverWinDesc: (mode: ScoringMode) => string;
-  gameOverLoseDesc: (mode: ScoringMode) => string;
+  gameOverWinTitle: (teamAName: string) => string;
+  gameOverLoseTitle: (teamAName: string) => string;
+  gameOverWinDesc: (mode: ScoringMode, teamAName: string, teamBName: string) => string;
+  gameOverLoseDesc: (mode: ScoringMode, teamAName: string, teamBName: string) => string;
   reasonNormal: string;
   reasonUnder30: string;
   reasonShutout: string;
@@ -59,12 +59,12 @@ export interface Translations {
   eggsCarriedText: (bonus: number) => string;
 
   // Final Session Congrats Modal
-  sessionEndWinTitle: string;
+  sessionEndWinTitle: (teamAName: string) => string;
   sessionEndLoseTitle: string;
   sessionEndTieTitle: string;
-  sessionEndWinSubtitle: string;
-  sessionEndLoseSubtitle: string;
-  sessionEndTieSubtitle: string;
+  sessionEndWinSubtitle: (teamAName: string) => string;
+  sessionEndLoseSubtitle: (teamBName: string) => string;
+  sessionEndTieSubtitle: (teamAName: string, teamBName: string) => string;
   sessionGamesWonHeader: string;
   sessionCurrentGameHeader: string;
   sessionRoundsPlayed: (n: number) => string;
@@ -172,6 +172,38 @@ export interface Translations {
     shutoutRule: ShutoutRule
   ) => string[];
 
+  // Main Menu, New Game Setup & Stats
+  menuSubtitle: string;
+  menuContinueGame: string;
+  menuStartNewGame: string;
+  menuStats: string;
+  menuOptions: string;
+  menuRules: string;
+  backToMenuBtn: string;
+  setupTitle: string;
+  setupChooseTeam: string;
+  setupTeamRed: string;
+  setupTeamBlack: string;
+  setupAiLevels: string;
+  setupPartnerHint: string;
+  setupOpponentHint: string;
+  setupStartBtn: string;
+  statsTitle: string;
+  statsEmpty: string;
+  statsGamesPlayed: string;
+  statsWinsLosses: string;
+  statsWinRate: string;
+  statsStreak: string;
+  statsBestStreak: string;
+  statsTailsWins: string;
+  statsDryKozelWins: string;
+  statsRottenGiven: string;
+  statsRottenReceived: string;
+  statsHistoryHeader: string;
+  statsWonTag: string;
+  statsLostTag: string;
+  statsClearBtn: string;
+
   suitNames: Record<Suit, string>;
   rankShort: Record<Rank, string>;
   cardsLeft: (n: number) => string;
@@ -222,16 +254,16 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     close: 'Закрыть',
 
     roundOverTitle: 'Итоги кона',
-    gameOverWinTitle: 'Красные победили!',
-    gameOverLoseTitle: 'Красные — Козлы!',
-    gameOverWinDesc: (mode) =>
+    gameOverWinTitle: (teamA) => `${teamA} победили!`,
+    gameOverLoseTitle: (teamA) => `${teamA} — Козлы!`,
+    gameOverWinDesc: (mode, teamA, teamB) =>
       mode === 'win'
-        ? 'Красные первыми набрали 12 очков победы (+1 победа в серии)!'
-        : 'Чёрные набрали 12 штрафных очков (+1 победа Красным)!',
-    gameOverLoseDesc: (mode) =>
+        ? `${teamA} первыми набрали 12 очков победы (+1 победа в серии)!`
+        : `${teamB} набрали 12 штрафных очков (+1 победа команде «${teamA}»)!`,
+    gameOverLoseDesc: (mode, teamA, teamB) =>
       mode === 'win'
-        ? 'Чёрные первыми набрали 12 очков победы.'
-        : 'Красные набрали 12 штрафных очков и проиграли эту игру.',
+        ? `${teamB} первыми набрали 12 очков победы.`
+        : `${teamA} набрали 12 штрафных очков и проиграли эту игру.`,
     reasonNormal: 'Обычный результат (> 60 очков)',
     reasonUnder30: 'Разгром — соперник не вышел из 30 (×2)',
     reasonShutout: 'Всухую — 0 очков у проигравших (+6)!',
@@ -252,12 +284,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     eggsCarriedText: (bonus) =>
       `На следующий кон перенесено +${bonus} («Яйца»)`,
 
-    sessionEndWinTitle: 'Поздравляем! Красные победили!',
+    sessionEndWinTitle: (teamA) => `Поздравляем! ${teamA} победили!`,
     sessionEndLoseTitle: 'Серия завершена',
     sessionEndTieTitle: 'Боевая ничья!',
-    sessionEndWinSubtitle: 'Отличная командная игра — Красные выиграли эту серию!',
-    sessionEndLoseSubtitle: 'Чёрные оказались впереди в этой серии. Готовы к реваншу?',
-    sessionEndTieSubtitle: 'Красные и Чёрные сыграли вничью по победам!',
+    sessionEndWinSubtitle: (teamA) =>
+      `Отличная командная игра — ${teamA} выиграли эту серию!`,
+    sessionEndLoseSubtitle: (teamB) =>
+      `${teamB} оказались впереди в этой серии. Готовы к реваншу?`,
+    sessionEndTieSubtitle: (teamA, teamB) =>
+      `${teamA} и ${teamB} сыграли вничью по победам!`,
     sessionGamesWonHeader: 'Итоговый счёт (победы в играх)',
     sessionCurrentGameHeader: 'Текущая игра',
     sessionRoundsPlayed: (n) => `Сыграно конов: ${n}`,
@@ -349,7 +384,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingTopTrump: 'Старший козырь',
     settingTopTrumpSeven: '♣7 Кочерга',
     settingTopTrumpSix: '♣6 Шаха',
-    settingTopTrumpNote: 'Применяется с нового кона или новой серии.',
+    settingTopTrumpNote: 'Карты обновляются сразу прямо во время игры.',
     settingAllowBlindThree: 'Разрешить «3 карты втёмную»',
     settingAllowBlindThreeDesc:
       'Игрок может брать 3 карты и сам выбирать козырную масть',
@@ -414,6 +449,37 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         : 'Пара, набравшая 12 штрафных очков, становится «Козлом» (+1 победа соперникам).',
     ],
 
+    menuSubtitle: 'Классическая карточная игра 2×2',
+    menuContinueGame: 'Продолжить игру',
+    menuStartNewGame: 'Новая игра',
+    menuStats: 'Статистика',
+    menuOptions: 'Настройки',
+    menuRules: 'Правила',
+    backToMenuBtn: 'Меню',
+    setupTitle: 'Новая игра',
+    setupChooseTeam: 'Выберите вашу команду',
+    setupTeamRed: 'Красные ♥♦',
+    setupTeamBlack: 'Чёрные ♠♣',
+    setupAiLevels: 'Сложность каждого ИИ-игрока',
+    setupPartnerHint: 'Ваш напарник',
+    setupOpponentHint: 'Соперник',
+    setupStartBtn: 'Начать игру',
+    statsTitle: 'Статистика и история',
+    statsEmpty: 'Пока нет завершённых игр. Сыграйте партию до 12 очков или «Сухого козла»!',
+    statsGamesPlayed: 'Игр сыграно',
+    statsWinsLosses: 'Побед / Пораж.',
+    statsWinRate: 'Винрейт',
+    statsStreak: 'Серия побед',
+    statsBestStreak: 'Лучшая серия',
+    statsTailsWins: 'С хвостами (14+)',
+    statsDryKozelWins: 'Сухой козёл',
+    statsRottenGiven: 'Тухлые яйца врагу',
+    statsRottenReceived: 'Получено тухлых',
+    statsHistoryHeader: 'История завершённых игр',
+    statsWonTag: 'Победа',
+    statsLostTag: 'Поражение',
+    statsClearBtn: 'Очистить статистику',
+
     suitNames: {
       clubs: 'Трефы ♣',
       spades: 'Пики ♠',
@@ -477,16 +543,16 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     close: 'Close',
 
     roundOverTitle: 'Round Summary',
-    gameOverWinTitle: 'Reds Won the Game!',
-    gameOverLoseTitle: 'Reds Are the Kozel!',
-    gameOverWinDesc: (mode) =>
+    gameOverWinTitle: (teamA) => `${teamA} Won the Game!`,
+    gameOverLoseTitle: (teamA) => `${teamA} Are the Kozel!`,
+    gameOverWinDesc: (mode, teamA, teamB) =>
       mode === 'win'
-        ? 'Reds reached 12 win points first (+1 game win)!'
-        : 'Blacks reached 12 penalty points (+1 game win for Reds)!',
-    gameOverLoseDesc: (mode) =>
+        ? `${teamA} reached 12 win points first (+1 game win)!`
+        : `${teamB} reached 12 penalty points (+1 game win for ${teamA})!`,
+    gameOverLoseDesc: (mode, teamA, teamB) =>
       mode === 'win'
-        ? 'Blacks reached 12 win points first.'
-        : 'Reds reached 12 penalty points and lost this game.',
+        ? `${teamB} reached 12 win points first.`
+        : `${teamA} reached 12 penalty points and lost this game.`,
     reasonNormal: 'Standard round (> 60 pts)',
     reasonUnder30: 'Under 30 threshold (×2)',
     reasonShutout: 'Shutout — 0 points (+6 pts)!',
@@ -506,12 +572,15 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       `Rotten Eggs for ${loserName}!`,
     eggsCarriedText: (bonus) => `+${bonus} Eggs bonus carries over to next round`,
 
-    sessionEndWinTitle: 'Congratulations! Reds Won!',
+    sessionEndWinTitle: (teamA) => `Congratulations! ${teamA} Won!`,
     sessionEndLoseTitle: 'Session Complete',
     sessionEndTieTitle: 'It’s a Tie!',
-    sessionEndWinSubtitle: 'Great teamwork — Reds finished ahead on game wins!',
-    sessionEndLoseSubtitle: 'Blacks finished ahead this session. Ready for a rematch?',
-    sessionEndTieSubtitle: 'Reds and Blacks finished even on game wins!',
+    sessionEndWinSubtitle: (teamA) =>
+      `Great teamwork — ${teamA} finished ahead on game wins!`,
+    sessionEndLoseSubtitle: (teamB) =>
+      `${teamB} finished ahead this session. Ready for a rematch?`,
+    sessionEndTieSubtitle: (teamA, teamB) =>
+      `${teamA} and ${teamB} finished even on game wins!`,
     sessionGamesWonHeader: 'Final Score (Games Won)',
     sessionCurrentGameHeader: 'Current Game Progress',
     sessionRoundsPlayed: (n) => `Total rounds played: ${n}`,
@@ -603,7 +672,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingTopTrump: 'Highest Trump',
     settingTopTrumpSeven: '♣7 Kocherga',
     settingTopTrumpSix: '♣6 Shakha',
-    settingTopTrumpNote: 'Applies on the next round or new session.',
+    settingTopTrumpNote: 'Updates and redraws cards immediately during play.',
     settingAllowBlindThree: 'Allow "3 Cards Blind"',
     settingAllowBlindThreeDesc:
       'Let the starter deal 3 blind cards and pick any trump suit',
@@ -664,6 +733,37 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         ? 'First team to reach 12 win points wins the game (+1 game win).'
         : 'First team to reach 12 penalty points becomes the Kozel (+1 game win to opponents).',
     ],
+
+    menuSubtitle: 'Classic 2v2 Russian Card Game',
+    menuContinueGame: 'Continue Game',
+    menuStartNewGame: 'Start New Game',
+    menuStats: 'Stats',
+    menuOptions: 'Options',
+    menuRules: 'Rules',
+    backToMenuBtn: 'Menu',
+    setupTitle: 'New Game Setup',
+    setupChooseTeam: 'Choose Your Team',
+    setupTeamRed: 'Reds ♥♦',
+    setupTeamBlack: 'Blacks ♠♣',
+    setupAiLevels: 'Difficulty for Each AI Player',
+    setupPartnerHint: 'Your Partner',
+    setupOpponentHint: 'Opponent',
+    setupStartBtn: 'Start Game',
+    statsTitle: 'Stats & Game History',
+    statsEmpty: 'No finished games yet. Complete a game to 12 points or win a Dry Kozel!',
+    statsGamesPlayed: 'Games Played',
+    statsWinsLosses: 'Wins / Losses',
+    statsWinRate: 'Win Rate',
+    statsStreak: 'Win Streak',
+    statsBestStreak: 'Best Streak',
+    statsTailsWins: 'Wins w/ Tails (14+)',
+    statsDryKozelWins: 'Dry Kozel Wins',
+    statsRottenGiven: 'Rotten Eggs Given',
+    statsRottenReceived: 'Rotten Eggs Taken',
+    statsHistoryHeader: 'Finished Games History',
+    statsWonTag: 'Won',
+    statsLostTag: 'Lost',
+    statsClearBtn: 'Clear Stats',
 
     suitNames: {
       clubs: 'Clubs ♣',

@@ -25,6 +25,10 @@ export type Seat = 0 | 1 | 2 | 3;
  */
 export type Team = 'A' | 'B';
 
+export type TeamColor = 'red' | 'black';
+
+export type AiSeat = 1 | 2 | 3;
+
 export type Language = 'ru' | 'en';
 
 export type AiSpeed = 'fast' | 'normal' | 'relaxed';
@@ -50,6 +54,8 @@ export type CardBackStyle = 'crimson' | 'navy' | 'emerald' | 'obsidian';
 export type TrumpRevealStyle = 'openTop' | 'blindThree' | 'fourTableCards';
 
 export interface GameSettings {
+  /** Which team color the human player & partner play as: Красные (red) or Чёрные (black) */
+  playerTeamColor: TeamColor;
   /** Top permanent trump: ♣7 («Кочерга») or ♣6 («Шаха») */
   topTrumpMode: TopTrumpMode;
   /** Play for penalty points (first to 12 loses) or win points (first to 12 wins) */
@@ -70,7 +76,10 @@ export interface GameSettings {
   showPreliminaryRoundPoints: boolean;
   /** Target score to finish a single game (classic = 12) */
   matchScoreLimit: number;
+  /** Global default AI difficulty preset */
   aiDifficulty: AiDifficulty;
+  /** Individual AI difficulty per bot seat (1 = Ivan, 2 = Partner, 3 = Olga) */
+  aiSeatDifficulties: Record<AiSeat, AiDifficulty>;
   aiSpeed: AiSpeed;
   cardFaceStyle: CardFaceStyle;
   cardBackStyle: CardBackStyle;

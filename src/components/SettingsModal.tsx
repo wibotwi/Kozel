@@ -11,6 +11,7 @@ import {
 import { createCard } from '../game/rules';
 import {
   AiDifficulty,
+  AiSeat,
   AiSpeed,
   CardBackStyle,
   CardFaceStyle,
@@ -29,17 +30,20 @@ interface SettingsModalProps {
   visible: boolean;
   settings: GameSettings;
   onUpdate: (patch: Partial<GameSettings>) => void;
-  onNewMatch: () => void;
+  onNewMatch?: () => void;
+  showNewMatchButton?: boolean;
   onClose: () => void;
 }
 
 const PREVIEW_CARD = createCard('hearts', 'A');
+const AI_SEATS: AiSeat[] = [2, 1, 3];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   visible,
   settings,
   onUpdate,
   onNewMatch,
+  showNewMatchButton = true,
   onClose,
 }) => {
   const t = TRANSLATIONS[settings.language];
@@ -295,11 +299,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <Text style={styles.label}>{t.settingAiDifficulty}</Text>
             <View style={styles.segmented}>
               {difficulties.map((diff) => {
-                const active = settings.aiDifficulty === diff;
+                const active =
+                  settings.aiSeatDifficulties[1] === diff &&
+                  settings.aiSeatDifficulties[2] === diff &&
+                  settings.aiSeatDifficulties[3] === diff;
                 return (
                   <Pressable
                     key={diff}
-                    onPress={() => onUpdate({ aiDifficulty: diff })}
+                    onPress={() =>
+                      onUpdate({
+                        aiDifficulty: diff,
+                        aiSeatDifficulties: { 1: diff, 2: diff, 3: diff },
+                      })
+                    }
                     style={[styles.segmentBtn, active && styles.segmentBtnActive]}
                   >
                     <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
@@ -308,6 +320,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </Pressable>
                 );
               })}
+            </View>
+
+            <View style={styles.perBotCard}>
+              {AI_SEATS.map((seat) => (
+                <View key={seat} style={styles.perBotRow}>
+                  <Text style={styles.perBotName} numberOfLines={1}>
+                    {t.seatNames[seat]}
+                  </Text>
+                  <View style={styles.perBotSeg}>
+                    {difficulties.map((diff) => {
+                      const active = settings.aiSeatDifficulties[seat] === diff;
+                      return (
+                        <Pressable
+                          key={diff}
+                          onPress={() =>
+                            onUpdate({
+                              aiSeatDifficulties: {
+                                ...settings.aiSeatDifficulties,
+                                [seat]: diff,
+                              },
+                            })
+                          }
+                          style={[
+                            styles.perBotBtn,
+                            active && styles.perBotBtnActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.perBotBtnText,
+                              active && styles.perBotBtnTextActive,
+                            ]}
+                          >
+                            {t.aiDifficultyLabels[diff]}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
             </View>
 
             <Text style={styles.label}>{t.settingAiSpeed}</Text>
@@ -348,15 +401,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </ScrollView>
 
           <View style={styles.footer}>
-            <Pressable
-              onPress={() => {
-                onNewMatch();
-                onClose();
-              }}
-              style={styles.dangerBtn}
-            >
-              <Text style={styles.dangerBtnText}>{t.newMatch}</Text>
-            </Pressable>
+            {showNewMatchButton && onNewMatch && (
+              <Pressable
+                onPress={() => {
+                  onNewMatch();
+                  onClose();
+                }}
+                style={styles.dangerBtn}
+              >
+                <Text style={styles.dangerBtnText}>{t.newMatch}</Text>
+              </Pressable>
+            )}
             <Pressable onPress={onClose} style={styles.primaryBtn}>
               <Text style={styles.primaryBtnText}>{t.close}</Text>
             </Pressable>
@@ -545,5 +600,51 @@ const styles = StyleSheet.create({
     color: '#191204',
     fontSize: 14,
     fontWeight: '800',
+  },
+  perBotCard: {
+    backgroundColor: 'rgba(0, 0, 0, 0.22)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: PALETTE.surfaceBorder,
+    padding: 8,
+    gap: 6,
+    marginBottom: 10,
+  },
+  perBotRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  perBotName: {
+    color: PALETTE.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+    width: 74,
+  },
+  perBotSeg: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
+    borderRadius: 8,
+    padding: 2,
+    gap: 3,
+  },
+  perBotBtn: {
+    flex: 1,
+    paddingVertical: 5,
+    borderRadius: 6,
+    alignItems: 'center',
+  },
+  perBotBtnActive: {
+    backgroundColor: PALETTE.gold,
+  },
+  perBotBtnText: {
+    color: PALETTE.textMuted,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  perBotBtnTextActive: {
+    color: '#191204',
   },
 });

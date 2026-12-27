@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { getTeamForSeat } from '../game/rules';
+import { getTeamDisplay } from '../game/teamDisplay';
 import { GameState, Language } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE, TableLayout } from '../theme/layout';
@@ -8,6 +9,7 @@ import { PALETTE, TableLayout } from '../theme/layout';
 interface ScoreboardBarProps {
   state: GameState;
   layout: TableLayout;
+  onBackToMenu: () => void;
   onOpenRules: () => void;
   onOpenSettings: () => void;
   onEndGame: () => void;
@@ -16,12 +18,14 @@ interface ScoreboardBarProps {
 export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
   state,
   layout,
+  onBackToMenu,
   onOpenRules,
   onOpenSettings,
   onEndGame,
 }) => {
   const lang: Language = state.settings.language;
   const t = TRANSLATIONS[lang];
+  const teams = getTeamDisplay(state.settings.playerTeamColor, lang);
   const limit = state.settings.matchScoreLimit;
   const compact = layout.isCompactPhone && !layout.isLandscape;
   const trumpOwnerTeam = getTeamForSeat(state.trumpChooserSeat);
@@ -39,37 +43,47 @@ export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
 
   return (
     <View style={[styles.container, { maxWidth: layout.tableMaxWidth }]}>
-      {/* Left: Team A (You & Partner) */}
-      <View
-        style={[
-          styles.teamBox,
-          styles.teamABox,
-          trumpOwnerTeam === 'A' && styles.trumpOwnerBox,
-        ]}
-      >
-        <View style={styles.teamHeader}>
-          <View style={[styles.dot, { backgroundColor: PALETTE.teamABadge }]} />
-          {trumpOwnerTeam === 'A' && <Text style={styles.trumpStar}>★</Text>}
-          <Text
-            style={[styles.teamLabel, compact && styles.teamLabelCompact]}
-            numberOfLines={1}
-          >
-            {t.teamYou}
-          </Text>
-          <View style={styles.winsPill}>
-            <Text style={styles.winsText}>🏆{state.teamAGamesWon}</Text>
-          </View>
-        </View>
-        <View style={styles.metricsRow}>
-          <Text style={styles.penaltyScore}>
-            {state.teamAScore}
-            <Text style={styles.penaltyLimit}>/{limit}</Text>
-          </Text>
-          {showPrelim && (
-            <View style={styles.pillPoints}>
-              <Text style={styles.pillPointsText}>{state.teamARoundPoints}</Text>
+      {/* Left: Menu button + Team A (Player's chosen Red or Black team) */}
+      <View style={styles.leftCluster}>
+        <Pressable
+          onPress={onBackToMenu}
+          style={styles.menuBtn}
+          hitSlop={6}
+          accessibilityLabel={t.backToMenuBtn}
+        >
+          <Text style={styles.menuBtnText}>☰</Text>
+        </Pressable>
+        <View
+          style={[
+            styles.teamBox,
+            { borderLeftWidth: 3, borderLeftColor: teams.teamAColor },
+            trumpOwnerTeam === 'A' && styles.trumpOwnerBox,
+          ]}
+        >
+          <View style={styles.teamHeader}>
+            <View style={[styles.dot, { backgroundColor: teams.teamAColor }]} />
+            {trumpOwnerTeam === 'A' && <Text style={styles.trumpStar}>★</Text>}
+            <Text
+              style={[styles.teamLabel, compact && styles.teamLabelCompact]}
+              numberOfLines={1}
+            >
+              {teams.teamAName}
+            </Text>
+            <View style={styles.winsPill}>
+              <Text style={styles.winsText}>🏆{state.teamAGamesWon}</Text>
             </View>
-          )}
+          </View>
+          <View style={styles.metricsRow}>
+            <Text style={styles.penaltyScore}>
+              {state.teamAScore}
+              <Text style={styles.penaltyLimit}>/{limit}</Text>
+            </Text>
+            {showPrelim && (
+              <View style={styles.pillPoints}>
+                <Text style={styles.pillPointsText}>{state.teamARoundPoints}</Text>
+              </View>
+            )}
+          </View>
         </View>
       </View>
 
@@ -128,18 +142,18 @@ export const ScoreboardBar: React.FC<ScoreboardBarProps> = ({
         <View
           style={[
             styles.teamBox,
-            styles.teamBBox,
+            { borderLeftWidth: 3, borderLeftColor: teams.teamBColor },
             trumpOwnerTeam === 'B' && styles.trumpOwnerBox,
           ]}
         >
           <View style={styles.teamHeader}>
-            <View style={[styles.dot, { backgroundColor: PALETTE.teamBBadge }]} />
+            <View style={[styles.dot, { backgroundColor: teams.teamBColor }]} />
             {trumpOwnerTeam === 'B' && <Text style={styles.trumpStar}>★</Text>}
             <Text
               style={[styles.teamLabel, compact && styles.teamLabelCompact]}
               numberOfLines={1}
             >
-              {t.teamOpponents}
+              {teams.teamBName}
             </Text>
             <View style={styles.winsPill}>
               <Text style={styles.winsText}>🏆{state.teamBGamesWon}</Text>
@@ -187,9 +201,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 10,
+    paddingHorizontal: 8,
     paddingVertical: 6,
-    gap: 6,
+    gap: 5,
+  },
+  leftCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  menuBtn: {
+    backgroundColor: PALETTE.surfaceDark,
+    borderWidth: 1,
+    borderColor: PALETTE.surfaceBorder,
+    borderRadius: 10,
+    width: 30,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuBtnText: {
+    color: PALETTE.goldSoft,
+    fontSize: 15,
+    fontWeight: '800',
   },
   teamBox: {
     backgroundColor: PALETTE.surfaceDark,
@@ -198,15 +232,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 8,
     paddingVertical: 5,
-    minWidth: 100,
-  },
-  teamABox: {
-    borderLeftWidth: 3,
-    borderLeftColor: PALETTE.teamABadge,
-  },
-  teamBBox: {
-    borderLeftWidth: 3,
-    borderLeftColor: PALETTE.teamBBadge,
+    minWidth: 92,
   },
   trumpOwnerBox: {
     borderColor: 'rgba(229, 185, 78, 0.55)',

@@ -20,12 +20,14 @@ import {
   selectFirstTrump,
   startNextRound,
   startTrumpReveal,
+  updateSettings,
 } from '../engine';
 import {
   createCard,
   createDeck,
   decideTrumpFromFourCards,
   evaluateRoundOutcome,
+  getAiDifficultyForSeat,
   getAllowedRevealStyles,
   getCardPoints,
   getLegalMoves,
@@ -35,6 +37,7 @@ import {
   isTrump,
   resolveTrick,
 } from '../rules';
+import { getTeamDisplay } from '../teamDisplay';
 import { AiDifficulty, ScoringMode, Seat, TopTrumpMode } from '../types';
 
 function seededRng(seed: number): () => number {
@@ -679,3 +682,67 @@ describe('Full AI match simulation across difficulties, modes & cumulative wins'
     }
   );
 });
+
+describe('Live mid-game rule switching, per-seat AI levels & Red/Black teams', () => {
+  it('immediately converts ♣7 ↔ ♣6 across hands, tricks, and played cards mid-game', () => {
+    const rng = seededRng(99);
+    let state = createNewMatch({ topTrumpMode: 'seven', allowSingleTrumpSwap: false }, rng);
+    state = selectFirstTrump(state, 'hearts');
+
+    const allCardsBefore = [
+      ...state.hands[0],
+      ...state.hands[1],
+      ...state.hands[2],
+      ...state.hands[3],
+    ];
+    expect(allCardsBefore.some((c) => c.id === '7_clubs')).toBe(true);
+    expect(allCardsBefore.some((c) => c.id === '6_clubs')).toBe(false);
+
+    // Switch live from Kocherga (7) to Shakha (6)
+    const converted = updateSettings(state, { topTrumpMode: 'six' });
+    expect(converted.roundTopTrumpMode).toBe('six');
+    const allCardsAfter = [
+      ...converted.hands[0],
+      ...converted.hands[1],
+      ...converted.hands[2],
+      ...converted.hands[3],
+    ];
+    expect(allCardsAfter).toHaveLength(32);
+    expect(allCardsAfter.some((c) => c.id === '6_clubs')).toBe(true);
+    expect(allCardsAfter.some((c) => c.id === '7_clubs')).toBe(false);
+
+    // Switch back from Shakha (6) to Kocherga (7)
+    const convertedBack = updateSettings(converted, { topTrumpMode: 'seven' });
+    expect(convertedBack.roundTopTrumpMode).toBe('seven');
+    const allCardsBack = [
+      ...convertedBack.hands[0],
+      ...convertedBack.hands[1],
+      ...convertedBack.hands[2],
+      ...convertedBack.hands[3],
+    ];
+    expect(allCardsBack.some((c) => c.id === '7_clubs')).toBe(true);
+    expect(allCardsBack.some((c) => c.id === '6_clubs')).toBe(false);
+  });
+
+  it('resolves individual AI difficulty per seat and supports Red vs Black team choice', () => {
+    const base = createNewMatch(
+      {
+        playerTeamColor: 'black',
+        aiSeatDifficulties: { 1: 'easy', 2: 'hard', 3: 'medium' },
+      },
+      seededRng(5)
+    );
+    expect(getAiDifficultyForSeat(base.settings, 1)).toBe('easy');
+    expect(getAiDifficultyForSeat(base.settings, 2)).toBe('hard');
+    expect(getAiDifficultyForSeat(base.settings, 3)).toBe('medium');
+
+    const blackRu = getTeamDisplay('black', 'ru');
+    expect(blackRu.teamAName).toBe('Чёрные');
+    expect(blackRu.teamBName).toBe('Красные');
+
+    const redEn = getTeamDisplay('red', 'en');
+    expect(redEn.teamAName).toBe('Reds');
+    expect(redEn.teamBName).toBe('Blacks');
+  });
+});
+

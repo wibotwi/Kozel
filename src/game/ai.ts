@@ -1,5 +1,6 @@
 import {
   createDeck,
+  getAiDifficultyForSeat,
   getCardPoints,
   getCardTrickPower,
   getCurrentTrickWinner,
@@ -179,7 +180,7 @@ export function chooseAiCard(
     return legal[0];
   }
 
-  const difficulty = state.settings.aiDifficulty;
+  const difficulty = getAiDifficultyForSeat(state.settings, seat);
   if (difficulty === 'easy') {
     return chooseEasyCard(state, seat, legal, rng);
   }

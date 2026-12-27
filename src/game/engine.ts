@@ -3,6 +3,7 @@ import {
   shouldAiExecuteLastTrumpSwap,
 } from './ai';
 import {
+  convertCardTopTrumpMode,
   createDeck,
   decideTrumpFromFourCards,
   DEFAULT_SETTINGS,
@@ -893,23 +894,94 @@ export function updateSettings(
   state: GameState,
   patch: Partial<GameSettings>
 ): GameState {
+  const nextAiSeats = patch.aiSeatDifficulties
+    ? { ...state.settings.aiSeatDifficulties, ...patch.aiSeatDifficulties }
+    : patch.aiDifficulty && patch.aiDifficulty !== state.settings.aiDifficulty
+      ? {
+          1: patch.aiDifficulty,
+          2: patch.aiDifficulty,
+          3: patch.aiDifficulty,
+        }
+      : state.settings.aiSeatDifficulties;
+
   const nextSettings: GameSettings = {
     ...state.settings,
     ...patch,
+    aiSeatDifficulties: nextAiSeats,
   };
 
-  if (
-    patch.topTrumpMode &&
-    patch.topTrumpMode !== state.roundTopTrumpMode &&
-    state.roundNumber === 1 &&
-    state.playedCards.length === 0 &&
-    state.phase === 'chooseFirstTrump'
-  ) {
-    return createNewMatch(nextSettings, Math.random, {
-      teamAGamesWon: state.teamAGamesWon,
-      teamBGamesWon: state.teamBGamesWon,
-      totalRoundsPlayed: state.totalRoundsPlayed,
-    });
+  if (patch.topTrumpMode && patch.topTrumpMode !== state.roundTopTrumpMode) {
+    const mode = patch.topTrumpMode;
+    const conv = (c: Card) => convertCardTopTrumpMode(c, mode);
+    const sortForState = (cards: Card[]) =>
+      state.phase === 'chooseFirstTrump'
+        ? sortHandPreTrump(cards, mode)
+        : sortHand(cards, state.trumpSuit, mode);
+
+    const nextHands: Record<Seat, Card[]> = {
+      0: sortForState(state.hands[0].map(conv)),
+      1: sortForState(state.hands[1].map(conv)),
+      2: sortForState(state.hands[2].map(conv)),
+      3: sortForState(state.hands[3].map(conv)),
+    };
+
+    const nextTrick = state.currentTrick.map((p) => ({
+      ...p,
+      card: conv(p.card),
+    }));
+    const nextPlayed = state.playedCards.map(conv);
+    const nextLastTrick = state.lastCompletedTrick
+      ? {
+          ...state.lastCompletedTrick,
+          plays: state.lastCompletedTrick.plays.map((p) => ({
+            ...p,
+            card: conv(p.card),
+          })),
+        }
+      : null;
+
+    const nextReveal = state.trumpReveal
+      ? {
+          ...state.trumpReveal,
+          deck: state.trumpReveal.deck.map(conv),
+          revealedCards: state.trumpReveal.revealedCards.map((r) => ({
+            ...r,
+            card: conv(r.card),
+          })),
+          blindHand: sortHandPreTrump(
+            state.trumpReveal.blindHand.map(conv),
+            mode
+          ),
+          partialHands: {
+            0: sortHandPreTrump(state.trumpReveal.partialHands[0].map(conv), mode),
+            1: sortHandPreTrump(state.trumpReveal.partialHands[1].map(conv), mode),
+            2: sortHandPreTrump(state.trumpReveal.partialHands[2].map(conv), mode),
+            3: sortHandPreTrump(state.trumpReveal.partialHands[3].map(conv), mode),
+          },
+        }
+      : null;
+
+    const nextSwap = state.trumpSwap
+      ? {
+          ...state.trumpSwap,
+          offeredTrump: conv(state.trumpSwap.offeredTrump),
+          returnedCard: state.trumpSwap.returnedCard
+            ? conv(state.trumpSwap.returnedCard)
+            : null,
+        }
+      : null;
+
+    return {
+      ...state,
+      roundTopTrumpMode: mode,
+      hands: nextHands,
+      currentTrick: nextTrick,
+      playedCards: nextPlayed,
+      lastCompletedTrick: nextLastTrick,
+      trumpReveal: nextReveal,
+      trumpSwap: nextSwap,
+      settings: nextSettings,
+    };
   }
 
   return {

@@ -26,24 +26,23 @@ import {
   collectCompletedTrick,
   completeHumanReturnCardSwap,
   continueAfterSwapResult,
-  createNewMatch,
   declineTrumpSwap,
   finalizeTrumpReveal,
   pickBlindThreeTrump,
   playCard,
   selectFirstTrump,
-  startNewSession,
   startNextRound,
   startTrumpReveal,
-  updateSettings,
 } from '../game/engine';
 import {
   getAllowedRevealStyles,
+  getAiDifficultyForSeat,
   getLegalMoves,
   getLegalSwapReturnCards,
   isSeatTrumpOwner,
   SUITS,
 } from '../game/rules';
+import { getTeamDisplay } from '../game/teamDisplay';
 import {
   AiSpeed,
   GameSettings,
@@ -91,14 +90,29 @@ function triggerLightHaptic(): void {
   }
 }
 
-export const GameTableScreen: React.FC = () => {
-  const [state, setState] = useState<GameState>(() => createNewMatch());
+interface GameTableScreenProps {
+  state: GameState;
+  onUpdateState: (updater: (prev: GameState) => GameState) => void;
+  onUpdateSettings: (patch: Partial<GameSettings>) => void;
+  onBackToMenu: () => void;
+  onRequestNewGame: () => void;
+}
+
+export const GameTableScreen: React.FC<GameTableScreenProps> = ({
+  state,
+  onUpdateState,
+  onUpdateSettings,
+  onBackToMenu,
+  onRequestNewGame,
+}) => {
   const [rulesVisible, setRulesVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [sessionEndVisible, setSessionEndVisible] = useState(false);
 
   const layout = useTableLayout();
-  const t = TRANSLATIONS[state.settings.language];
+  const lang = state.settings.language;
+  const t = TRANSLATIONS[lang];
+  const teams = getTeamDisplay(state.settings.playerTeamColor, lang);
   const faceStyle = state.settings.cardFaceStyle;
   const backStyle = state.settings.cardBackStyle;
 
@@ -140,26 +154,27 @@ export const GameTableScreen: React.FC = () => {
   useEffect(() => {
     if (state.phase !== 'chooseFirstTrump' || state.trumpChooserSeat === 0) return;
     const timer = setTimeout(() => {
-      setState((prev) => {
+      onUpdateState((prev) => {
         if (prev.phase !== 'chooseFirstTrump' || prev.trumpChooserSeat === 0) {
           return prev;
         }
+        const seatDiff = getAiDifficultyForSeat(prev.settings, prev.trumpChooserSeat);
         const suit = chooseAiSuitFromHand(
           prev.hands[prev.trumpChooserSeat],
           prev.roundTopTrumpMode,
-          prev.settings.aiDifficulty
+          seatDiff
         );
         return selectFirstTrump(prev, suit);
       });
     }, BOT_DELAY_MS[state.settings.aiSpeed] + 250);
     return () => clearTimeout(timer);
-  }, [state.phase, state.trumpChooserSeat, state.settings.aiSpeed]);
+  }, [state.phase, state.trumpChooserSeat, state.settings.aiSpeed, onUpdateState]);
 
   // 2. Round 2+ AI picks among enabled reveal styles (95% Open Top, 2.5% Blind 3, 2.5% 4 Cards)
   useEffect(() => {
     if (state.phase !== 'chooseRevealStyle' || state.trumpChooserSeat === 0) return;
     const timer = setTimeout(() => {
-      setState((prev) => {
+      onUpdateState((prev) => {
         if (prev.phase !== 'chooseRevealStyle' || prev.trumpChooserSeat === 0) {
           return prev;
         }
@@ -172,7 +187,7 @@ export const GameTableScreen: React.FC = () => {
       });
     }, BOT_DELAY_MS[state.settings.aiSpeed] + 180);
     return () => clearTimeout(timer);
-  }, [state.phase, state.trumpChooserSeat, state.settings.aiSpeed]);
+  }, [state.phase, state.trumpChooserSeat, state.settings.aiSpeed, onUpdateState]);
 
   // 3. Auto-step trump reveal animations (Style 1, Style 2 AI pick, Style 3 sequential dealing)
   useEffect(() => {
@@ -183,7 +198,7 @@ export const GameTableScreen: React.FC = () => {
     if (reveal.style === 'blindThree' && reveal.awaitingSuitChoice) {
       if (reveal.chooserSeat === 0) return;
       const timer = setTimeout(() => {
-        setState((prev) => {
+        onUpdateState((prev) => {
           if (
             prev.phase !== 'revealingTrump' ||
             !prev.trumpReveal ||
@@ -191,10 +206,14 @@ export const GameTableScreen: React.FC = () => {
           ) {
             return prev;
           }
+          const seatDiff = getAiDifficultyForSeat(
+            prev.settings,
+            prev.trumpReveal.chooserSeat
+          );
           const suit = chooseAiSuitFromHand(
             prev.trumpReveal.blindHand,
             prev.roundTopTrumpMode,
-            prev.settings.aiDifficulty
+            seatDiff
           );
           return pickBlindThreeTrump(prev, suit);
         });
@@ -210,7 +229,7 @@ export const GameTableScreen: React.FC = () => {
         : REVEAL_STEP_MS[state.settings.aiSpeed];
 
     const timer = setTimeout(() => {
-      setState((prev) => advanceTrumpReveal(prev));
+      onUpdateState((prev) => advanceTrumpReveal(prev));
     }, delay);
 
     return () => clearTimeout(timer);
@@ -223,6 +242,7 @@ export const GameTableScreen: React.FC = () => {
     state.trumpReveal?.redealCount,
     state.trumpReveal?.awaitingSuitChoice,
     state.settings.aiSpeed,
+    onUpdateState,
   ]);
 
   // 4. Bot trick play scheduler
@@ -230,7 +250,7 @@ export const GameTableScreen: React.FC = () => {
     if (state.phase !== 'playing' || state.currentTurn === 0) return;
 
     const timer = setTimeout(() => {
-      setState((prev) => {
+      onUpdateState((prev) => {
         if (prev.phase !== 'playing' || prev.currentTurn === 0) return prev;
         const chosen = chooseAiCard(prev, prev.currentTurn);
         return playCard(prev, prev.currentTurn, chosen.id);
@@ -243,16 +263,17 @@ export const GameTableScreen: React.FC = () => {
     state.currentTurn,
     state.currentTrick.length,
     state.settings.aiSpeed,
+    onUpdateState,
   ]);
 
   // 5. Auto-sweep completed tricks
   useEffect(() => {
     if (state.phase !== 'trickComplete') return;
     const timer = setTimeout(() => {
-      setState((prev) => collectCompletedTrick(prev));
+      onUpdateState((prev) => collectCompletedTrick(prev));
     }, TRICK_SWEEP_MS[state.settings.aiSpeed]);
     return () => clearTimeout(timer);
-  }, [state.phase, state.lastCompletedTrick, state.settings.aiSpeed]);
+  }, [state.phase, state.lastCompletedTrick, state.settings.aiSpeed, onUpdateState]);
 
   // 6. Auto-continue past single-trump swap result banner
   useEffect(() => {
@@ -261,88 +282,96 @@ export const GameTableScreen: React.FC = () => {
     }
     const delay = state.trumpSwap.revealCardsToHuman ? 2600 : 1850;
     const timer = setTimeout(() => {
-      setState((prev) => continueAfterSwapResult(prev));
+      onUpdateState((prev) => continueAfterSwapResult(prev));
     }, delay);
     return () => clearTimeout(timer);
-  }, [state.phase, state.trumpSwap?.step, state.trumpSwap?.giverSeat]);
+  }, [state.phase, state.trumpSwap?.step, state.trumpSwap?.giverSeat, onUpdateState]);
 
-  const handlePlayHumanCard = useCallback((cardId: string) => {
-    triggerLightHaptic();
-    setState((prev) => {
-      if (
-        prev.phase === 'trumpSwap' &&
-        prev.trumpSwap?.step === 'humanPickReturnCard'
-      ) {
-        return completeHumanReturnCardSwap(prev, cardId);
-      }
-      return playCard(prev, 0, cardId);
-    });
-  }, []);
+  const handlePlayHumanCard = useCallback(
+    (cardId: string) => {
+      triggerLightHaptic();
+      onUpdateState((prev) => {
+        if (
+          prev.phase === 'trumpSwap' &&
+          prev.trumpSwap?.step === 'humanPickReturnCard'
+        ) {
+          return completeHumanReturnCardSwap(prev, cardId);
+        }
+        return playCard(prev, 0, cardId);
+      });
+    },
+    [onUpdateState]
+  );
 
   const handleGiveTrumpToPartner = useCallback(() => {
     triggerLightHaptic();
-    setState((prev) => acceptHumanGiveTrumpToPartner(prev));
-  }, []);
+    onUpdateState((prev) => acceptHumanGiveTrumpToPartner(prev));
+  }, [onUpdateState]);
 
   const handleAcceptPartnerTrump = useCallback(() => {
     triggerLightHaptic();
-    setState((prev) => beginPickReturnCard(prev));
-  }, []);
+    onUpdateState((prev) => beginPickReturnCard(prev));
+  }, [onUpdateState]);
 
   const handleDeclineSwap = useCallback(() => {
     triggerLightHaptic();
-    setState((prev) => declineTrumpSwap(prev));
-  }, []);
+    onUpdateState((prev) => declineTrumpSwap(prev));
+  }, [onUpdateState]);
 
   const handleContinueSwap = useCallback(() => {
     triggerLightHaptic();
-    setState((prev) => continueAfterSwapResult(prev));
-  }, []);
+    onUpdateState((prev) => continueAfterSwapResult(prev));
+  }, [onUpdateState]);
 
-  const handlePickFirstTrump = useCallback((suit: Suit) => {
-    triggerLightHaptic();
-    setState((prev) => selectFirstTrump(prev, suit));
-  }, []);
+  const handlePickFirstTrump = useCallback(
+    (suit: Suit) => {
+      triggerLightHaptic();
+      onUpdateState((prev) => selectFirstTrump(prev, suit));
+    },
+    [onUpdateState]
+  );
 
-  const handlePickRevealStyle = useCallback((style: TrumpRevealStyle) => {
-    triggerLightHaptic();
-    setState((prev) => startTrumpReveal(prev, style));
-  }, []);
+  const handlePickRevealStyle = useCallback(
+    (style: TrumpRevealStyle) => {
+      triggerLightHaptic();
+      onUpdateState((prev) => startTrumpReveal(prev, style));
+    },
+    [onUpdateState]
+  );
 
-  const handlePickBlindTrump = useCallback((suit: Suit) => {
-    triggerLightHaptic();
-    setState((prev) => pickBlindThreeTrump(prev, suit));
-  }, []);
+  const handlePickBlindTrump = useCallback(
+    (suit: Suit) => {
+      triggerLightHaptic();
+      onUpdateState((prev) => pickBlindThreeTrump(prev, suit));
+    },
+    [onUpdateState]
+  );
 
   const handleTapRevealContinue = useCallback(() => {
     triggerLightHaptic();
-    setState((prev) => {
+    onUpdateState((prev) => {
       if (prev.phase !== 'revealingTrump' || !prev.trumpReveal) return prev;
       if (prev.trumpReveal.decidedTrump) return finalizeTrumpReveal(prev);
       if (prev.trumpReveal.needsRedeal) return advanceTrumpReveal(prev);
       return prev;
     });
-  }, []);
+  }, [onUpdateState]);
 
   const handleSweepNow = useCallback(() => {
-    setState((prev) =>
+    onUpdateState((prev) =>
       prev.phase === 'trickComplete' ? collectCompletedTrick(prev) : prev
     );
-  }, []);
+  }, [onUpdateState]);
 
   const handleContinueAfterRound = useCallback(() => {
     triggerLightHaptic();
-    setState((prev) => startNextRound(prev));
-  }, []);
-
-  const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
-    setState((prev) => updateSettings(prev, patch));
-  }, []);
+    onUpdateState((prev) => startNextRound(prev));
+  }, [onUpdateState]);
 
   const handleNewSession = useCallback(() => {
     setSessionEndVisible(false);
-    setState((prev) => startNewSession(prev));
-  }, []);
+    onRequestNewGame();
+  }, [onRequestNewGame]);
 
   const handleOpenEndGame = useCallback(() => {
     setSessionEndVisible(true);
@@ -461,16 +490,17 @@ export const GameTableScreen: React.FC = () => {
           style={[
             styles.playerPill,
             isActive && styles.playerPillActive,
-            isPartner ? styles.partnerBorder : styles.opponentBorder,
+            {
+              borderLeftWidth: 3,
+              borderLeftColor: isPartner ? teams.teamAColor : teams.teamBColor,
+            },
           ]}
         >
           <View
             style={[
               styles.teamDot,
               {
-                backgroundColor: isPartner
-                  ? PALETTE.teamABadge
-                  : PALETTE.teamBBadge,
+                backgroundColor: isPartner ? teams.teamAColor : teams.teamBColor,
               },
             ]}
           />
@@ -1001,6 +1031,7 @@ export const GameTableScreen: React.FC = () => {
       <ScoreboardBar
         state={state}
         layout={layout}
+        onBackToMenu={onBackToMenu}
         onOpenRules={() => setRulesVisible(true)}
         onOpenSettings={() => setSettingsVisible(true)}
         onEndGame={handleOpenEndGame}
@@ -1101,7 +1132,7 @@ export const GameTableScreen: React.FC = () => {
       <SettingsModal
         visible={settingsVisible}
         settings={state.settings}
-        onUpdate={handleUpdateSettings}
+        onUpdate={onUpdateSettings}
         onNewMatch={handleNewSession}
         onClose={() => setSettingsVisible(false)}
       />
@@ -1116,6 +1147,10 @@ export const GameTableScreen: React.FC = () => {
         visible={sessionEndVisible}
         state={state}
         onNewSession={handleNewSession}
+        onBackToMenu={() => {
+          setSessionEndVisible(false);
+          onBackToMenu();
+        }}
         onResume={() => setSessionEndVisible(false)}
       />
     </SafeAreaView>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { getTeamDisplay } from '../game/teamDisplay';
 import { GameState } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE } from '../theme/layout';
@@ -15,6 +16,7 @@ interface SessionEndModalProps {
   visible: boolean;
   state: GameState;
   onNewSession: () => void;
+  onBackToMenu: () => void;
   onResume: () => void;
 }
 
@@ -22,11 +24,14 @@ export const SessionEndModal: React.FC<SessionEndModalProps> = ({
   visible,
   state,
   onNewSession,
+  onBackToMenu,
   onResume,
 }) => {
   if (!visible) return null;
 
-  const t = TRANSLATIONS[state.settings.language];
+  const lang = state.settings.language;
+  const t = TRANSLATIONS[lang];
+  const teams = getTeamDisplay(state.settings.playerTeamColor, lang);
   const aWins = state.teamAGamesWon;
   const bWins = state.teamBGamesWon;
   const scoringMode = state.settings.scoringMode;
@@ -48,17 +53,17 @@ export const SessionEndModal: React.FC<SessionEndModalProps> = ({
 
   const title =
     outcome === 'win'
-      ? t.sessionEndWinTitle
+      ? t.sessionEndWinTitle(teams.teamAName)
       : outcome === 'lose'
         ? t.sessionEndLoseTitle
         : t.sessionEndTieTitle;
 
   const subtitle =
     outcome === 'win'
-      ? t.sessionEndWinSubtitle
+      ? t.sessionEndWinSubtitle(teams.teamAName)
       : outcome === 'lose'
-        ? t.sessionEndLoseSubtitle
-        : t.sessionEndTieSubtitle;
+        ? t.sessionEndLoseSubtitle(teams.teamBName)
+        : t.sessionEndTieSubtitle(teams.teamAName, teams.teamBName);
 
   let artSource = ENDING_ART.victory;
   if (lastSummary?.rottenEggsTeam && outcome === 'lose') {
@@ -93,14 +98,14 @@ export const SessionEndModal: React.FC<SessionEndModalProps> = ({
           <Text style={styles.sectionLabel}>{t.sessionGamesWonHeader}</Text>
           <View style={styles.bigScoreBox}>
             <View style={styles.teamCol}>
-              <Text style={styles.teamName}>{t.teamYou}</Text>
+              <Text style={styles.teamName}>{teams.teamAName}</Text>
               <Text style={[styles.bigNumber, { color: PALETTE.goldSoft }]}>
                 {aWins}
               </Text>
             </View>
             <Text style={styles.colon}>:</Text>
             <View style={styles.teamCol}>
-              <Text style={styles.teamName}>{t.teamOpponents}</Text>
+              <Text style={styles.teamName}>{teams.teamBName}</Text>
               <Text style={styles.bigNumber}>{bWins}</Text>
             </View>
           </View>
@@ -124,6 +129,10 @@ export const SessionEndModal: React.FC<SessionEndModalProps> = ({
               <Text style={styles.primaryBtnText}>{t.sessionNewBtn}</Text>
             </Pressable>
           </View>
+
+          <Pressable onPress={onBackToMenu} style={styles.menuLinkBtn}>
+            <Text style={styles.menuLinkText}>☰  {t.backToMenuBtn}</Text>
+          </Pressable>
         </View>
       </View>
     </Modal>
@@ -262,5 +271,16 @@ const styles = StyleSheet.create({
     color: '#191204',
     fontSize: 14,
     fontWeight: '800',
+  },
+  menuLinkBtn: {
+    marginTop: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+  },
+  menuLinkText: {
+    color: PALETTE.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

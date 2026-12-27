@@ -1,5 +1,6 @@
 import React from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { getTeamDisplay } from '../game/teamDisplay';
 import { GameState, RoundEndReason } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE } from '../theme/layout';
@@ -26,7 +27,9 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
   const summary = state.lastRoundSummary;
   if (!visible || !summary) return null;
 
-  const t = TRANSLATIONS[state.settings.language];
+  const lang = state.settings.language;
+  const t = TRANSLATIONS[lang];
+  const teams = getTeamDisplay(state.settings.playerTeamColor, lang);
   const limit = state.settings.matchScoreLimit;
   const isGameOver = state.phase === 'gameOver';
   const playerWonGame = summary.gameWinner === 'A';
@@ -42,36 +45,36 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
 
   const title = isGameOver
     ? playerWonGame
-      ? t.gameOverWinTitle
-      : t.gameOverLoseTitle
+      ? t.gameOverWinTitle(teams.teamAName)
+      : t.gameOverLoseTitle(teams.teamAName)
     : `${t.roundOverTitle} #${summary.roundNumber}`;
 
   const scoredTeamName =
     summary.scoredTeam === 'A'
-      ? t.teamYou
+      ? teams.teamAName
       : summary.scoredTeam === 'B'
-        ? t.teamOpponents
+        ? teams.teamBName
         : null;
 
   const dryWinnerName =
     summary.dryKozelWinner === 'A'
-      ? t.teamYou
+      ? teams.teamAName
       : summary.dryKozelWinner === 'B'
-        ? t.teamOpponents
+        ? teams.teamBName
         : null;
 
   const gameWinnerName =
     summary.gameWinner === 'A'
-      ? t.teamYou
+      ? teams.teamAName
       : summary.gameWinner === 'B'
-        ? t.teamOpponents
+        ? teams.teamBName
         : null;
 
   const rottenLoserName =
     summary.rottenEggsTeam === 'A'
-      ? t.teamYou
+      ? teams.teamAName
       : summary.rottenEggsTeam === 'B'
-        ? t.teamOpponents
+        ? teams.teamBName
         : null;
 
   const isGoodForPlayer =
@@ -154,8 +157,16 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
             {isGameOver && (
               <Text style={styles.matchDesc}>
                 {playerWonGame
-                  ? t.gameOverWinDesc(summary.scoringMode)
-                  : t.gameOverLoseDesc(summary.scoringMode)}
+                  ? t.gameOverWinDesc(
+                      summary.scoringMode,
+                      teams.teamAName,
+                      teams.teamBName
+                    )
+                  : t.gameOverLoseDesc(
+                      summary.scoringMode,
+                      teams.teamAName,
+                      teams.teamBName
+                    )}
               </Text>
             )}
 
@@ -183,7 +194,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
             {/* Points & Tricks Comparison */}
             <View style={styles.scoreRow}>
               <View style={styles.scoreCol}>
-                <Text style={styles.colTeam}>{t.teamYou}</Text>
+                <Text style={styles.colTeam}>{teams.teamAName}</Text>
                 <Text style={styles.colBig}>{summary.teamAPoints}</Text>
                 <Text style={styles.colSub}>
                   {t.tricks}: {summary.teamATricks}
@@ -191,7 +202,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
               </View>
               <View style={styles.divider} />
               <View style={styles.scoreCol}>
-                <Text style={styles.colTeam}>{t.teamOpponents}</Text>
+                <Text style={styles.colTeam}>{teams.teamBName}</Text>
                 <Text style={styles.colBig}>{summary.teamBPoints}</Text>
                 <Text style={styles.colSub}>
                   {t.tricks}: {summary.teamBTricks}
@@ -242,8 +253,8 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
             {/* Session Games Won Strip */}
             <View style={styles.winsBanner}>
               <Text style={styles.winsBannerText}>
-                🏆 {t.gamesWonLabel}: {t.teamYou} {state.teamAGamesWon} :{' '}
-                {state.teamBGamesWon} {t.teamOpponents}
+                🏆 {t.gamesWonLabel}: {teams.teamAName} {state.teamAGamesWon} :{' '}
+                {state.teamBGamesWon} {teams.teamBName}
               </Text>
             </View>
 
@@ -252,7 +263,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
               <View style={styles.barGroup}>
                 <View style={styles.barHeader}>
                   <Text style={styles.barLabel}>
-                    {t.teamYou} ({t.scoreLabel[summary.scoringMode]})
+                    {teams.teamAName} ({t.scoreLabel[summary.scoringMode]})
                   </Text>
                   <Text style={styles.barValue}>
                     {state.teamAScore} / {limit}
@@ -262,7 +273,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
                   <View
                     style={[
                       styles.barFill,
-                      { width: `${teamAFill}%`, backgroundColor: PALETTE.teamABadge },
+                      { width: `${teamAFill}%`, backgroundColor: teams.teamAColor },
                     ]}
                   />
                 </View>
@@ -271,7 +282,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
               <View style={styles.barGroup}>
                 <View style={styles.barHeader}>
                   <Text style={styles.barLabel}>
-                    {t.teamOpponents} ({t.scoreLabel[summary.scoringMode]})
+                    {teams.teamBName} ({t.scoreLabel[summary.scoringMode]})
                   </Text>
                   <Text style={styles.barValue}>
                     {state.teamBScore} / {limit}
@@ -281,7 +292,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
                   <View
                     style={[
                       styles.barFill,
-                      { width: `${teamBFill}%`, backgroundColor: PALETTE.teamBBadge },
+                      { width: `${teamBFill}%`, backgroundColor: teams.teamBColor },
                     ]}
                   />
                 </View>

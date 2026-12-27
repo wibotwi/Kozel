@@ -22,6 +22,7 @@ export const SUITS: readonly Suit[] = ['clubs', 'spades', 'hearts', 'diamonds'];
 export const BASE_RANKS: readonly Rank[] = ['7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  playerTeamColor: 'red',
   topTrumpMode: 'seven',
   scoringMode: 'penalty',
   shutoutRule: 'sixPoints',
@@ -33,6 +34,11 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showPreliminaryRoundPoints: true,
   matchScoreLimit: 12,
   aiDifficulty: 'medium',
+  aiSeatDifficulties: {
+    1: 'medium',
+    2: 'medium',
+    3: 'medium',
+  },
   aiSpeed: 'normal',
   cardFaceStyle: 'classic',
   cardBackStyle: 'crimson',
@@ -119,6 +125,33 @@ export function getCardPoints(card: Card): number {
 
 export function getTopTrumpRank(topTrumpMode: TopTrumpMode = 'seven'): Rank {
   return topTrumpMode === 'six' ? '6' : '7';
+}
+
+/**
+ * Live-converts ♣7 ↔ ♣6 when the player toggles Top Trump mode mid-game
+ * so all cards on table and in hands redraw instantaneously.
+ */
+export function convertCardTopTrumpMode(
+  card: Card,
+  nextMode: TopTrumpMode
+): Card {
+  if (card.suit === 'clubs' && (card.rank === '7' || card.rank === '6')) {
+    const targetRank: Rank = nextMode === 'six' ? '6' : '7';
+    if (card.rank !== targetRank) {
+      return createCard('clubs', targetRank);
+    }
+  }
+  return card;
+}
+
+export function getAiDifficultyForSeat(
+  settings: GameSettings,
+  seat: Seat
+): GameSettings['aiDifficulty'] {
+  if (seat === 1 || seat === 2 || seat === 3) {
+    return settings.aiSeatDifficulties?.[seat] ?? settings.aiDifficulty;
+  }
+  return settings.aiDifficulty;
 }
 
 export function isTopTrump(
