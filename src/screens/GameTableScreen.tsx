@@ -1165,10 +1165,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     );
   };
 
-  const trickBoxWidth = Math.round(layout.trickCardWidth * 2.55);
-  const trickBoxHeight = Math.round(layout.trickCardHeight * 1.95);
-  const offsetX = Math.round(layout.trickCardWidth * 0.68);
-  const offsetY = Math.round(layout.trickCardHeight * 0.36);
+  const trickBoxWidth = Math.round(layout.trickCardWidth * 2.65);
+  const trickBoxHeight = Math.round(layout.trickCardHeight * 2.05);
+  const offsetX = Math.round(layout.trickCardWidth * 0.76);
+  const offsetY = Math.round(layout.trickCardHeight * 0.42);
 
   const hideHandTrumpBadges =
     state.phase === 'chooseFirstTrump' ||
@@ -1248,7 +1248,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   style={[
                     {
                       marginLeft: index === 0 ? 0 : layout.handOverlap,
-                      zIndex: index + 1,
+                      zIndex: playable ? 50 + index : index + 1,
+                      elevation: playable ? 8 : 1,
                       transform: [{ rotate: `${tiltDeg}deg` }, { translateY: arcY }],
                     },
                   ]}

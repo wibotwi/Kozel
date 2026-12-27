@@ -128,12 +128,11 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
           height,
           backgroundColor: paperColor,
           borderRadius: cornerRadius,
-          borderColor,
+          borderColor: dimmed ? 'rgba(130, 145, 138, 0.45)' : borderColor,
           borderWidth: topCard || highlighted || playable ? 2 : trump ? 1.5 : 1,
-          opacity: dimmed ? 0.36 : 1,
           transform: [
             {
-              translateY: selected ? -16 : playable ? -12 : dimmed ? 4 : 0,
+              translateY: selected ? -16 : playable ? -12 : dimmed ? 5 : 0,
             },
           ],
         },
@@ -255,6 +254,17 @@ export const PlayingCard: React.FC<PlayingCardProps> = ({
           {rankLabel}
         </Text>
       </View>
+
+      {/* Solid-card shadow veil for unplayable cards (avoids X-ray transparency bleed-through) */}
+      {dimmed && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.dimmedVeil,
+            { borderRadius: Math.max(4, cornerRadius - 1) },
+          ]}
+        />
+      )}
     </View>
   );
 
@@ -470,5 +480,13 @@ const styles = StyleSheet.create({
     height: '32%',
     borderWidth: 1.2,
     transform: [{ rotate: '45deg' }],
+  },
+  dimmedVeil: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(10, 26, 19, 0.56)',
   },
 });
