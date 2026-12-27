@@ -179,7 +179,12 @@ export interface TrumpRevealState {
   blindHand: Card[];
   partialHands: Record<Seat, Card[]>;
   needsRedeal: boolean;
-  redealReason: 'queenOfClubs' | 'topTrump' | 'threeHighCards' | null;
+  redealReason:
+    | 'queenOfClubs'
+    | 'topTrump'
+    | 'threeHighCards'
+    | 'queenCaughtOnTable'
+    | null;
   redealCount: number;
   decidedTrump: Suit | null;
   awaitingSuitChoice: boolean;

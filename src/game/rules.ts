@@ -502,83 +502,43 @@ export function findFourQueensHolder(hands: Record<Seat, Card[]>): Seat | null {
 }
 
 /**
- * Returns the exact seat whose revealed card won the 4-table-cards (B3) trump decision
- * so the UI can clearly highlight that single winning card.
+ * Returns the exact seat whose card wins the 4-table-cards (B3) first blind trick
+ * once `decidedTrump` is known, so the UI highlights that single winning card.
  */
 export function getFourCardsWinningSeat(
   revealed: RevealedTableCard[],
   decidedTrump: Suit,
   topTrumpMode: TopTrumpMode = 'seven'
 ): Seat | null {
-  const matching = revealed.filter(
-    (entry) =>
-      !isPermanentFaceCard(entry.card, topTrumpMode) &&
-      entry.card.suit === decidedTrump
-  );
-  if (matching.length === 0) return null;
-
-  let best = matching[0];
-  let bestStrength = PLAIN_RANK_STRENGTH[best.card.rank];
-  for (let i = 1; i < matching.length; i++) {
-    const strength = PLAIN_RANK_STRENGTH[matching[i].card.rank];
-    if (strength > bestStrength) {
-      best = matching[i];
-      bestStrength = strength;
-    }
+  if (revealed.length === 0) return null;
+  if (revealed.length === 4) {
+    return resolveTrick(revealed, decidedTrump, topTrumpMode).winnerSeat;
   }
-  return best.seat;
+  return getCurrentTrickWinner(revealed, decidedTrump, topTrumpMode).seat;
 }
 
+/**
+ * Decides the trump suit for Style 3 (4 open table cards / B3):
+ * - The FIRST non-special (normal) card in deal order (1 → 2 → 3 → 4) names the trump suit.
+ *   Later cards never override it.
+ * - If all 4 table cards are permanent specials (Q / J / top trump), the FIRST special card
+ *   names the trump suit for the round.
+ */
 export function decideTrumpFromFourCards(
   revealed: RevealedTableCard[],
   topTrumpMode: TopTrumpMode = 'seven'
 ): Suit | null {
-  const eligible = revealed.filter(
-    (entry) => !isPermanentFaceCard(entry.card, topTrumpMode)
-  );
-  if (eligible.length === 0) {
+  if (revealed.length === 0) {
     return null;
   }
-
-  const counts: Record<Suit, number> = {
-    clubs: 0,
-    spades: 0,
-    hearts: 0,
-    diamonds: 0,
-  };
-  const maxRankBySuit: Record<Suit, number> = {
-    clubs: 0,
-    spades: 0,
-    hearts: 0,
-    diamonds: 0,
-  };
-
-  for (const { card } of eligible) {
-    counts[card.suit] += 1;
-    const strength = PLAIN_RANK_STRENGTH[card.rank];
-    if (strength > maxRankBySuit[card.suit]) {
-      maxRankBySuit[card.suit] = strength;
-    }
+  const firstNormal = revealed.find(
+    (entry) => !isPermanentFaceCard(entry.card, topTrumpMode)
+  );
+  if (firstNormal) {
+    return firstNormal.card.suit;
   }
-
-  let bestSuit: Suit = eligible[0].card.suit;
-  for (const suit of SUITS) {
-    if (counts[suit] === 0) continue;
-    if (counts[suit] > counts[bestSuit]) {
-      bestSuit = suit;
-    } else if (counts[suit] === counts[bestSuit]) {
-      if (maxRankBySuit[suit] > maxRankBySuit[bestSuit]) {
-        bestSuit = suit;
-      } else if (
-        maxRankBySuit[suit] === maxRankBySuit[bestSuit] &&
-        PERMANENT_TRUMP_SUIT_STRENGTH[suit] > PERMANENT_TRUMP_SUIT_STRENGTH[bestSuit]
-      ) {
-        bestSuit = suit;
-      }
-    }
-  }
-
-  return bestSuit;
+  // All 4 cards are special trumps -> first special names the trump suit
+  return revealed[0].card.suit;
 }
 
 /**

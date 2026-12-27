@@ -42,8 +42,16 @@ export interface Translations {
 
   // Round & Game Over
   roundOverTitle: string;
-  gameOverWinTitle: (teamAName: string) => string;
+  dealSectionTitle: string;
+  overallSeriesScore: string;
+  gameOverWinTitle: (winnerName: string) => string;
+  gameOverWinWithTailsTitle: (winnerName: string) => string;
   gameOverLoseTitle: (teamAName: string) => string;
+  gameOverLoserSummary: (
+    loserName: string,
+    endTitle: 'blind' | 'oneEyed' | null,
+    hasRottenEggs: boolean
+  ) => string | null;
   gameOverWinDesc: (mode: ScoringMode, teamAName: string, teamBName: string) => string;
   gameOverLoseDesc: (mode: ScoringMode, teamAName: string, teamBName: string) => string;
   reasonNormal: string;
@@ -92,6 +100,7 @@ export interface Translations {
   revealRedealBanner: string;
   revealRedealQueenBanner: string;
   revealRedealTopTrumpBanner: (mode: TopTrumpMode) => string;
+  revealRedealQueenCaughtBanner: (mode: TopTrumpMode) => string;
   revealReshuffleCardTag: string;
   revealBlindYourTitle: string;
   revealBlindYourDesc: string;
@@ -274,7 +283,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     trickWonBy: (name, pts) => `Взятка: ${name} (+${pts})`,
     trickWonNoPoints: (name) => `Взятка: ${name}`,
     queenCaughtBanner: (catcher, mode) =>
-      `${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} поймала ♣Д! (${catcher})`,
+      `${mode === 'six' ? '♣\uFE0E6 Шаха' : '♣\uFE0E7 Кочерга'} поймала ♣\uFE0EД! (${catcher})`,
     rules: 'Правила',
     settings: 'Настройки',
     endGameBtn: 'Финиш',
@@ -284,9 +293,23 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     endThisGameBtn: 'Завершить',
     close: 'Закрыть',
 
-    roundOverTitle: 'Итоги кона',
-    gameOverWinTitle: (teamA) => `${teamA} победили!`,
+    roundOverTitle: 'Раздача',
+    dealSectionTitle: 'Раздача',
+    overallSeriesScore: 'Общий счёт',
+    gameOverWinTitle: (winner) => `${winner} победили!`,
+    gameOverWinWithTailsTitle: (winner) => `${winner} победили с хвостами!`,
     gameOverLoseTitle: (teamA) => `${teamA} — Козлы!`,
+    gameOverLoserSummary: (loser, endTitle, hasRottenEggs) => {
+      const parts: string[] = [];
+      if (endTitle === 'blind') parts.push('слепые');
+      else if (endTitle === 'oneEyed') parts.push('одноглазые');
+      if (hasRottenEggs) parts.push('с тухлыми яйцами');
+      if (parts.length === 0) return null;
+      if (parts.length === 1 && hasRottenEggs) {
+        return `${loser} остались с тухлыми яйцами!`;
+      }
+      return `${loser} — ${parts.join(' и ')}!`;
+    },
     gameOverWinDesc: (mode, teamA, teamB) =>
       mode === 'win'
         ? `${teamA} первыми набрали 12 очков победы (+1 победа в серии)!`
@@ -295,23 +318,23 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       mode === 'win'
         ? `${teamB} первыми набрали 12 очков победы.`
         : `${teamA} набрали 12 штрафных очков и проиграли эту игру.`,
-    reasonNormal: 'Обычный результат (> 60 очков)',
-    reasonUnder30: 'Разгром — соперник не вышел из 30 (×2)',
-    reasonShutout: 'Всухую — 0 очков у проигравших (+6)!',
-    reasonDryKozel: 'Сухой козёл — 0 очков у проигравших!',
-    reasonClearScore: 'Всухую (120:0) — обнуление счёта!',
-    reasonEggs: 'Ничья 60 : 60 — «Яйца»!',
+    reasonNormal: 'Обычный результат',
+    reasonUnder30: 'Соперник не вышел из 30',
+    reasonShutout: 'Всухую (120:0)',
+    reasonDryKozel: 'Сухой козёл (120:0)',
+    reasonClearScore: 'Всухую (120:0)',
+    reasonEggs: 'Ничья 60:60 («Яйца»)',
     reasonQueenCaught: (mode) =>
-      `${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} поймала ♣Д соперника!`,
-    reasonFourQueensFailed: 'Заказ 4 Дам не выполнен (−4 очка)!',
+      `${mode === 'six' ? '♣\uFE0E6 Шаха' : '♣\uFE0E7 Кочерга'} поймала ♣\uFE0EД соперника`,
+    reasonFourQueensFailed: 'Заказ 4 Дам не выполнен',
     scoreAdded: (teamName, amount, mode) =>
       mode === 'win'
-        ? `${teamName}: +${amount} очк. победы`
-        : `${teamName}: +${amount} штр.`,
+        ? `${teamName} +${amount}`
+        : `${teamName} +${amount} штр.`,
     dryKozelAwardText: (winnerName) =>
-      `🏆 Сухой козёл! ${winnerName}: +1 победа в серии (в текущую игру +0 очков)`,
+      `${winnerName}: +1 победа (+0 очк.)`,
     clearedScoreAwardText: (teamName) =>
-      `🧹 Счёт команды «${teamName}» обнулён до 0!`,
+      `счёт «${teamName}» обнулён`,
     wonWithTailsBadge: (winnerName) =>
       `Победа с хвостами! (${winnerName}, 14+ очк.)`,
     blindTitleBadge: (loserName) =>
@@ -355,21 +378,23 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         'Открываем карту сверху: обычная масть = козырь; В/Д — тянем ещё (до 3); ♣Д или ♣7/♣6 = перетасовка.',
       blindThree: 'Берёте 3 карты и сами объявляете любую козырную масть.',
       fourTableCards:
-        'По очереди 1 открытая + 7 карт каждому игроку; 4 карты на столе решают козырь.',
+        '1 открытая (первая взятка) + 7 карт каждому; первая обычная карта задаёт козырь (если все 4 старшие — первая).',
     },
     revealInProgress: (name, styleName) => `${name}: ${styleName}`,
     revealOpeningTitle: (name) => `Открытие козыря · ${name}`,
     revealHighCardTag: 'Старшая → ещё',
-    revealNormalCardTag: 'Главная масть!',
+    revealNormalCardTag: 'Козыри!',
     revealRedealBanner: '3 старшие карты! Перетасовка колоды…',
     revealRedealQueenBanner: 'Открыта ♣Дама — перетасовка колоды!',
     revealRedealTopTrumpBanner: (mode) =>
       `Открыта ${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} — перетасовка колоды!`,
+    revealRedealQueenCaughtBanner: (mode) =>
+      `${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} поймала ♣Даму на раздаче — перетасовка!`,
     revealReshuffleCardTag: 'Перетасовка!',
     revealBlindYourTitle: 'Ваши 3 карты — выберите козырь',
     revealBlindYourDesc: 'Оцените первые 3 карты и объявите козырную масть.',
     revealBlindAiWait: (name) => `${name} смотрит 3 карты и выбирает козырь…`,
-    revealDecidedBanner: (suitName) => `Главная масть: ${suitName}`,
+    revealDecidedBanner: (suitName) => `Козыри: ${suitName}`,
     dominantSuitLabel: 'Козырь',
     startRoundBtn: 'Играть',
     redealNowBtn: 'Перетасовать',
@@ -612,7 +637,7 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     trickWonBy: (name, pts) => `Trick: ${name} (+${pts})`,
     trickWonNoPoints: (name) => `Trick: ${name}`,
     queenCaughtBanner: (catcher, mode) =>
-      `${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} caught ♣Q! (${catcher})`,
+      `${mode === 'six' ? '♣\uFE0E6 Shakha' : '♣\uFE0E7 Kocherga'} caught ♣\uFE0EQ! (${catcher})`,
     rules: 'Rules',
     settings: 'Settings',
     endGameBtn: 'End',
@@ -622,9 +647,23 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     endThisGameBtn: 'End Game',
     close: 'Close',
 
-    roundOverTitle: 'Round Summary',
-    gameOverWinTitle: (teamA) => `${teamA} Won the Game!`,
+    roundOverTitle: 'Deal',
+    dealSectionTitle: 'Deal',
+    overallSeriesScore: 'Series score',
+    gameOverWinTitle: (winner) => `${winner} Won!`,
+    gameOverWinWithTailsTitle: (winner) => `${winner} Won with Tails!`,
     gameOverLoseTitle: (teamA) => `${teamA} Are the Kozel!`,
+    gameOverLoserSummary: (loser, endTitle, hasRottenEggs) => {
+      const parts: string[] = [];
+      if (endTitle === 'blind') parts.push('Blind');
+      else if (endTitle === 'oneEyed') parts.push('One-Eyed');
+      if (hasRottenEggs) parts.push('Rotten Eggs');
+      if (parts.length === 0) return null;
+      if (parts.length === 1 && hasRottenEggs) {
+        return `${loser} got Rotten Eggs!`;
+      }
+      return `${loser} — ${parts.join(' & ')}!`;
+    },
     gameOverWinDesc: (mode, teamA, teamB) =>
       mode === 'win'
         ? `${teamA} reached 12 win points first (+1 game win)!`
@@ -633,23 +672,23 @@ export const TRANSLATIONS: Record<Language, Translations> = {
       mode === 'win'
         ? `${teamB} reached 12 win points first.`
         : `${teamA} reached 12 penalty points and lost this game.`,
-    reasonNormal: 'Standard round (> 60 pts)',
-    reasonUnder30: 'Under 30 threshold (×2)',
-    reasonShutout: 'Shutout — 0 points (+6 pts)!',
-    reasonDryKozel: 'Dry Kozel (Сухой козёл) — 0 points!',
-    reasonClearScore: 'Shutout (120:0) — Score Cleared!',
-    reasonEggs: '60 : 60 Tie — Eggs!',
+    reasonNormal: 'Standard deal',
+    reasonUnder30: 'Under 30 (×2)',
+    reasonShutout: 'Shutout (120:0)',
+    reasonDryKozel: 'Dry Kozel (120:0)',
+    reasonClearScore: 'Shutout (120:0)',
+    reasonEggs: '60:60 Tie (Eggs)',
     reasonQueenCaught: (mode) =>
-      `${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} caught opposing ♣Q!`,
-    reasonFourQueensFailed: '4-Queens Order failed (−4 pts)!',
+      `${mode === 'six' ? '♣\uFE0E6 Shakha' : '♣\uFE0E7 Kocherga'} caught opposing ♣\uFE0EQ`,
+    reasonFourQueensFailed: '4-Queens Order failed',
     scoreAdded: (teamName, amount, mode) =>
       mode === 'win'
-        ? `${teamName}: +${amount} win pts`
-        : `${teamName}: +${amount} pen.`,
+        ? `${teamName} +${amount}`
+        : `${teamName} +${amount} pen.`,
     dryKozelAwardText: (winnerName) =>
-      `🏆 Dry Kozel! ${winnerName}: +1 Game Win (0 pts added to current game)`,
+      `${winnerName}: +1 Win (+0 pts)`,
     clearedScoreAwardText: (teamName) =>
-      `🧹 ${teamName}'s score was cleared to 0!`,
+      `${teamName} score cleared`,
     wonWithTailsBadge: (winnerName) =>
       `Win with Tails! (${winnerName}, 14+ pts)`,
     blindTitleBadge: (loserName) =>
@@ -692,21 +731,23 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         'Flip top card: normal suit = trump; Q/J opens next (up to 3); ♣Q or ♣7/♣6 reshuffles immediately.',
       blindThree: 'Receive 3 cards first, then pick any trump suit yourself.',
       fourTableCards:
-        'Deal 1 open + 7 cards per player clockwise; the 4 open table cards decide trump.',
+        '1 open card (Trick 1) + 7 cards each; the first normal card names trump (if all 4 are specials, the first special names trump).',
     },
     revealInProgress: (name, styleName) => `${name}: ${styleName}`,
     revealOpeningTitle: (name) => `Opening Trump Card · ${name}`,
     revealHighCardTag: 'High card → next',
-    revealNormalCardTag: 'Dominant suit!',
+    revealNormalCardTag: 'Trumps!',
     revealRedealBanner: '3 high cards in a row! Reshuffling deck…',
     revealRedealQueenBanner: 'Opened ♣Queen — Reshuffling deck!',
     revealRedealTopTrumpBanner: (mode) =>
       `Opened ${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} — Reshuffling deck!`,
+    revealRedealQueenCaughtBanner: (mode) =>
+      `${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} caught ♣Queen on table — Reshuffling!`,
     revealReshuffleCardTag: 'Reshuffle!',
     revealBlindYourTitle: 'Your 3 Blind Cards — Pick Trump',
     revealBlindYourDesc: 'Inspect your first 3 cards and declare the trump suit.',
     revealBlindAiWait: (name) => `${name} is checking 3 blind cards…`,
-    revealDecidedBanner: (suitName) => `Dominant Suit: ${suitName}`,
+    revealDecidedBanner: (suitName) => `Trumps: ${suitName}`,
     dominantSuitLabel: 'Trump',
     startRoundBtn: 'Play Round',
     redealNowBtn: 'Reshuffle',

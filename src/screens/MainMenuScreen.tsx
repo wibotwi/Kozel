@@ -8,6 +8,7 @@ import { computeLifetimeStats, FinishedGameRecord } from '../storage/stats';
 import { PALETTE, useTableLayout } from '../theme/layout';
 
 const GOAT_EMBLEM = require('../../assets/icon.png');
+const APP_VERSION: string = (require('../../app.json') as { expo: { version: string } }).expo.version;
 
 interface MainMenuScreenProps {
   settings: GameSettings;
@@ -141,6 +142,7 @@ export const MainMenuScreen: React.FC<MainMenuScreenProps> = ({
               </Pressable>
             </View>
           </View>
+          <Text style={styles.versionTag}>v{APP_VERSION}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -287,5 +289,11 @@ const styles = StyleSheet.create({
     color: PALETTE.textSecondary,
     fontSize: 15,
     fontWeight: '700',
+  },
+  versionTag: {
+    color: 'rgba(255, 255, 255, 0.36)',
+    fontSize: 11.5,
+    fontWeight: '700',
+    marginTop: 18,
   },
 });

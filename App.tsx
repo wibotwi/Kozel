@@ -256,13 +256,8 @@ export default function App() {
 
       <RulesModal
         visible={rulesVisible}
-        language={settings.language}
+        settings={settings}
         trumpSuit={savedGame?.trumpSuit ?? 'clubs'}
-        topTrumpMode={settings.topTrumpMode}
-        even30Rule={settings.even30Rule}
-        scoringMode={settings.scoringMode}
-        shutoutRule={settings.shutoutRule}
-        faceStyle={settings.cardFaceStyle}
         onClose={() => setRulesVisible(false)}
       />
     </SafeAreaProvider>

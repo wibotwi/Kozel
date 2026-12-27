@@ -32,6 +32,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
   const teams = getTeamDisplay(state.settings.playerTeamColor, lang);
   const limit = state.settings.matchScoreLimit;
   const isGameOver = state.phase === 'gameOver';
+  const isDryKozel = summary.dryKozelWinner !== null;
   const playerWonGame = summary.gameWinner === 'A';
 
   const reasonLabels: Record<RoundEndReason, string> = {
@@ -44,12 +45,6 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
     queenCaught: t.reasonQueenCaught(state.roundTopTrumpMode),
     fourQueensFailed: t.reasonFourQueensFailed,
   };
-
-  const title = isGameOver
-    ? playerWonGame
-      ? t.gameOverWinTitle(teams.teamAName)
-      : t.gameOverLoseTitle(teams.teamAName)
-    : `${t.roundOverTitle} #${summary.roundNumber}`;
 
   const scoredTeamName =
     summary.scoredTeam === 'A'
@@ -86,23 +81,20 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
         ? teams.teamAName
         : null;
 
-  const rottenLoserName =
-    summary.rottenEggsTeam === 'A'
-      ? teams.teamAName
-      : summary.rottenEggsTeam === 'B'
-        ? teams.teamBName
-        : null;
-
   const isGoodForPlayer =
-    summary.scoringMode === 'win'
-      ? summary.scoredTeam === 'A'
-      : summary.scoredTeam === 'B';
+    summary.dryKozelWinner !== null
+      ? summary.dryKozelWinner === 'A'
+      : summary.clearedScoreTeam !== null
+        ? summary.roundWinnerTeam === 'A'
+        : summary.scoringMode === 'win'
+          ? summary.scoredTeam === 'A'
+          : summary.scoredTeam === 'B';
 
   const teamAFill = Math.min(100, Math.round((state.teamAScore / limit) * 100));
   const teamBFill = Math.min(100, Math.round((state.teamBScore / limit) * 100));
 
   // Choose ending artwork(s) when a game ends or Dry Kozel hits
-  const showPictures = isGameOver || summary.dryKozelWinner !== null;
+  const showGameSection = isGameOver || isDryKozel;
   const endingImages: { key: string; source: number }[] = [];
   if (isGameOver) {
     if (summary.wonWithTails) {
@@ -117,7 +109,7 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
         source: playerWonGame ? ENDING_ART.victory : ENDING_ART.kozelLoss,
       });
     }
-  } else if (summary.dryKozelWinner) {
+  } else if (isDryKozel) {
     endingImages.push({
       key: 'dry',
       source:
@@ -127,6 +119,49 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
     });
   }
 
+  // Top game-level headline (no duplicated badges or subtitles)
+  const gameHeadline = isGameOver && gameWinnerName
+    ? summary.wonWithTails
+      ? t.gameOverWinWithTailsTitle(gameWinnerName)
+      : t.gameOverWinTitle(gameWinnerName)
+    : dryWinnerName
+      ? `${t.reasonDryKozel} — ${dryWinnerName}`
+      : null;
+
+  // Single combined loser titles line (Blind / One-Eyed / Rotten Eggs)
+  const loserStatusLine =
+    isGameOver && gameLoserName
+      ? t.gameOverLoserSummary(
+          gameLoserName,
+          summary.gameEndTitle,
+          summary.rottenEggsTeam !== null
+        )
+      : null;
+
+  // Single unified deal outcome line: "<reason> → <delta>"
+  let dealDelta = '';
+  if (dryWinnerName) {
+    dealDelta = t.dryKozelAwardText(dryWinnerName);
+  } else if (clearedTeamName) {
+    dealDelta = t.clearedScoreAwardText(clearedTeamName);
+  } else if (scoredTeamName && summary.scoreAwarded > 0) {
+    dealDelta = t.scoreAdded(
+      scoredTeamName,
+      summary.scoreAwarded,
+      summary.scoringMode
+    );
+  } else if (summary.eggsCarriedNext > 0) {
+    dealDelta = `+${summary.eggsCarriedNext}`;
+  }
+
+  const dealOutcomeLine = dealDelta
+    ? `${reasonLabels[summary.reason]} → ${dealDelta}`
+    : reasonLabels[summary.reason];
+
+  const hasDeltaColor =
+    Boolean(dryWinnerName || clearedTeamName) ||
+    (Boolean(scoredTeamName) && summary.scoreAwarded > 0);
+
   return (
     <Modal visible transparent animationType="fade">
       <View style={styles.backdrop}>
@@ -135,173 +170,104 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
-            {/* End-of-Game / Dry Kozel Artwork */}
-            {showPictures && endingImages.length > 0 && (
-              <View style={styles.artRow}>
-                {endingImages.map((art) => (
-                  <View
-                    key={art.key}
+            {/* === SECTION 1: GAME RESULT (only when a game is won or Dry Kozel hits) === */}
+            {showGameSection && (
+              <View style={styles.gameSection}>
+                {endingImages.length > 0 && (
+                  <View style={styles.artRow}>
+                    {endingImages.map((art) => (
+                      <View
+                        key={art.key}
+                        style={[
+                          styles.artFrame,
+                          endingImages.length > 1 && styles.artFrameCompact,
+                        ]}
+                      >
+                        <Image
+                          source={art.source}
+                          style={[
+                            styles.artImg,
+                            endingImages.length > 1 && styles.artImgCompact,
+                          ]}
+                          resizeMode="cover"
+                        />
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {gameHeadline && (
+                  <Text
                     style={[
-                      styles.artFrame,
-                      endingImages.length > 1 && styles.artFrameCompact,
+                      styles.gameTitle,
+                      {
+                        color:
+                          (isGameOver ? playerWonGame : summary.dryKozelWinner === 'A')
+                            ? PALETTE.goldSoft
+                            : '#FF8A8A',
+                      },
                     ]}
                   >
-                    <Image
-                      source={art.source}
-                      style={[
-                        styles.artImg,
-                        endingImages.length > 1 && styles.artImgCompact,
-                      ]}
-                      resizeMode="cover"
-                    />
-                  </View>
-                ))}
+                    {gameHeadline}
+                  </Text>
+                )}
+
+                {loserStatusLine && (
+                  <Text style={styles.loserLine}>{loserStatusLine}</Text>
+                )}
+
+                <View style={styles.seriesScoreRow}>
+                  <Text style={styles.seriesScoreLabel}>
+                    {t.overallSeriesScore}:
+                  </Text>
+                  <View
+                    style={[styles.teamDot, { backgroundColor: teams.teamAColor }]}
+                  />
+                  <Text style={styles.seriesScoreNums}>
+                    {state.teamAGamesWon} : {state.teamBGamesWon}
+                  </Text>
+                  <View
+                    style={[styles.teamDot, { backgroundColor: teams.teamBColor }]}
+                  />
+                </View>
+
+                <View style={styles.sectionDivider} />
               </View>
             )}
 
-            <Text
-              style={[
-                styles.title,
-                isGameOver && {
-                  color: playerWonGame ? PALETTE.goldSoft : '#FF8A8A',
-                },
-              ]}
-            >
-              {title}
+            {/* === SECTION 2: DEAL / ROUND SUMMARY === */}
+            <Text style={showGameSection ? styles.dealSectionHeader : styles.roundOnlyTitle}>
+              {showGameSection
+                ? t.dealSectionTitle
+                : `${t.dealSectionTitle} #${summary.roundNumber}`}
             </Text>
 
-            {isGameOver && (
-              <Text style={styles.matchDesc}>
-                {playerWonGame
-                  ? t.gameOverWinDesc(
-                      summary.scoringMode,
-                      teams.teamAName,
-                      teams.teamBName
-                    )
-                  : t.gameOverLoseDesc(
-                      summary.scoringMode,
-                      teams.teamAName,
-                      teams.teamBName
-                    )}
-              </Text>
-            )}
-
-            {/* Special Game-End Titles: «С хвостами», «Слепые» (12:0/14:0), «Одноглазые» (12:2/14:2), «Тухлые яйца» */}
-            {isGameOver && summary.wonWithTails && gameWinnerName && (
-              <View style={styles.specialTailsPill}>
-                <Text style={styles.specialTailsText}>
-                  🐐 {t.wonWithTailsBadge(gameWinnerName)}
-                </Text>
-              </View>
-            )}
-
-            {isGameOver && summary.gameEndTitle === 'blind' && gameLoserName && (
-              <View style={styles.specialTailsPill}>
-                <Text style={styles.specialTailsText}>
-                  🙈 {t.blindTitleBadge(gameLoserName)}
-                </Text>
-              </View>
-            )}
-
-            {isGameOver && summary.gameEndTitle === 'oneEyed' && gameLoserName && (
-              <View style={styles.specialTailsPill}>
-                <Text style={styles.specialTailsText}>
-                  👁 {t.oneEyedTitleBadge(gameLoserName)}
-                </Text>
-              </View>
-            )}
-
-            {isGameOver && rottenLoserName && (
-              <View style={styles.specialRottenPill}>
-                <Text style={styles.specialRottenText}>
-                  🥚 {t.rottenEggsBadge(rottenLoserName)}
-                </Text>
-              </View>
-            )}
-
-            <View style={styles.reasonPill}>
-              <Text style={styles.reasonText}>{reasonLabels[summary.reason]}</Text>
+            {/* Unified Reason → Points delta */}
+            <View
+              style={[
+                styles.outcomePill,
+                hasDeltaColor &&
+                  (isGoodForPlayer ? styles.outcomeGood : styles.outcomeBad),
+              ]}
+            >
+              <Text style={styles.outcomeText}>{dealOutcomeLine}</Text>
             </View>
 
-            {/* Points & Tricks Comparison */}
-            <View style={styles.scoreRow}>
-              <View style={styles.scoreCol}>
-                <Text style={styles.colTeam}>{teams.teamAName}</Text>
-                <Text style={styles.colBig}>{summary.teamAPoints}</Text>
-                <Text style={styles.colSub}>
-                  {t.tricks}: {summary.teamATricks}
+            {/* Compact single-row Deal Score: Team A  20 : 0  Team B */}
+            <View style={styles.dealScoreBox}>
+              <View style={styles.dealScoreLine}>
+                <Text style={styles.dealTeamName} numberOfLines={1}>
+                  {teams.teamAName}
+                </Text>
+                <Text style={styles.dealBigScore}>
+                  {summary.teamAPoints} : {summary.teamBPoints}
+                </Text>
+                <Text style={[styles.dealTeamName, styles.dealTeamRight]} numberOfLines={1}>
+                  {teams.teamBName}
                 </Text>
               </View>
-              <View style={styles.divider} />
-              <View style={styles.scoreCol}>
-                <Text style={styles.colTeam}>{teams.teamBName}</Text>
-                <Text style={styles.colBig}>{summary.teamBPoints}</Text>
-                <Text style={styles.colSub}>
-                  {t.tricks}: {summary.teamBTricks}
-                </Text>
-              </View>
-            </View>
-
-            {dryWinnerName && (
-              <View
-                style={[
-                  styles.awardBox,
-                  summary.dryKozelWinner === 'A'
-                    ? styles.awardBoxGood
-                    : styles.awardBoxBad,
-                ]}
-              >
-                <Text style={styles.awardText}>
-                  {t.dryKozelAwardText(dryWinnerName)}
-                </Text>
-              </View>
-            )}
-
-            {clearedTeamName && (
-              <View
-                style={[
-                  styles.awardBox,
-                  summary.roundWinnerTeam === 'A'
-                    ? styles.awardBoxGood
-                    : styles.awardBoxBad,
-                ]}
-              >
-                <Text style={styles.awardText}>
-                  {t.clearedScoreAwardText(clearedTeamName)}
-                </Text>
-              </View>
-            )}
-
-            {scoredTeamName && summary.scoreAwarded > 0 && (
-              <View
-                style={[
-                  styles.awardBox,
-                  isGoodForPlayer ? styles.awardBoxGood : styles.awardBoxBad,
-                ]}
-              >
-                <Text style={styles.awardText}>
-                  {t.scoreAdded(
-                    scoredTeamName,
-                    summary.scoreAwarded,
-                    summary.scoringMode
-                  )}
-                </Text>
-              </View>
-            )}
-
-            {summary.eggsCarriedNext > 0 && (
-              <View style={styles.eggsNotice}>
-                <Text style={styles.eggsNoticeText}>
-                  {t.eggsCarriedText(summary.eggsCarriedNext)}
-                </Text>
-              </View>
-            )}
-
-            {/* Session Games Won Strip */}
-            <View style={styles.winsBanner}>
-              <Text style={styles.winsBannerText}>
-                🏆 {t.gamesWonLabel}: {teams.teamAName} {state.teamAGamesWon} :{' '}
-                {state.teamBGamesWon} {teams.teamBName}
+              <Text style={styles.dealTricksSub}>
+                {t.tricks}: {summary.teamATricks} : {summary.teamBTricks}
               </Text>
             </View>
 
@@ -345,9 +311,26 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
                 </View>
               </View>
             </View>
+
+            {/* Series score footer for regular mid-game rounds */}
+            {!showGameSection && (
+              <View style={styles.midGameFooter}>
+                <Text style={styles.seriesScoreLabel}>
+                  {t.overallSeriesScore}:
+                </Text>
+                <View
+                  style={[styles.teamDot, { backgroundColor: teams.teamAColor }]}
+                />
+                <Text style={styles.seriesScoreNums}>
+                  {state.teamAGamesWon} : {state.teamBGamesWon}
+                </Text>
+                <View
+                  style={[styles.teamDot, { backgroundColor: teams.teamBColor }]}
+                />
+              </View>
+            )}
           </ScrollView>
 
-          {/* Ask Continue Game OR End Game after every round */}
           <View style={styles.actionsRow}>
             <Pressable onPress={onEndGame} style={styles.secondaryBtn}>
               <Text style={styles.secondaryBtnText}>{t.endThisGameBtn}</Text>
@@ -374,7 +357,7 @@ const styles = StyleSheet.create({
   },
   card: {
     width: '100%',
-    maxWidth: 430,
+    maxWidth: 420,
     maxHeight: '90%',
     backgroundColor: PALETTE.surfacePanel,
     borderRadius: 22,
@@ -384,7 +367,11 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     alignItems: 'center',
-    paddingBottom: 6,
+    paddingBottom: 4,
+  },
+  gameSection: {
+    width: '100%',
+    alignItems: 'center',
   },
   artRow: {
     flexDirection: 'row',
@@ -393,171 +380,156 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   artFrame: {
-    width: 122,
-    height: 122,
-    borderRadius: 61,
+    width: 108,
+    height: 108,
+    borderRadius: 54,
     borderWidth: 2.5,
     borderColor: PALETTE.gold,
     overflow: 'hidden',
     backgroundColor: PALETTE.feltDeep,
   },
   artFrameCompact: {
-    width: 102,
-    height: 102,
-    borderRadius: 51,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
   },
   artImg: {
-    width: 122,
-    height: 122,
+    width: 108,
+    height: 108,
   },
   artImgCompact: {
-    width: 102,
-    height: 102,
+    width: 92,
+    height: 92,
   },
-  title: {
-    color: PALETTE.goldSoft,
+  gameTitle: {
     fontSize: 21,
-    fontWeight: '800',
+    fontWeight: '900',
     textAlign: 'center',
   },
-  matchDesc: {
-    color: PALETTE.textSecondary,
-    fontSize: 13,
-    textAlign: 'center',
+  loserLine: {
     marginTop: 5,
-    lineHeight: 18,
-  },
-  specialTailsPill: {
-    marginTop: 9,
-    backgroundColor: 'rgba(229, 185, 78, 0.22)',
-    borderWidth: 1.5,
-    borderColor: PALETTE.gold,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  specialTailsText: {
-    color: PALETTE.goldSoft,
-    fontSize: 13,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  specialRottenPill: {
-    marginTop: 7,
-    backgroundColor: 'rgba(130, 170, 56, 0.22)',
-    borderWidth: 1.5,
-    borderColor: '#9CC64B',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  specialRottenText: {
-    color: '#D9F29B',
-    fontSize: 13,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  reasonPill: {
-    marginTop: 9,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  reasonText: {
-    color: PALETTE.textPrimary,
-    fontSize: 12.5,
+    color: '#F3DFA0',
+    fontSize: 13.5,
     fontWeight: '700',
     textAlign: 'center',
   },
-  scoreRow: {
+  seriesScoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 9,
+  },
+  midGameFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 12,
+    paddingTop: 10,
+    width: '100%',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  seriesScoreLabel: {
+    color: PALETTE.textSecondary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  seriesScoreNums: {
+    color: PALETTE.goldSoft,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  teamDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  sectionDivider: {
+    width: '100%',
+    height: 1,
+    backgroundColor: 'rgba(229, 185, 78, 0.28)',
+    marginTop: 14,
+    marginBottom: 12,
+  },
+  dealSectionHeader: {
+    color: PALETTE.textMuted,
+    fontSize: 11.5,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
+    marginBottom: 8,
+  },
+  roundOnlyTitle: {
+    color: PALETTE.goldSoft,
+    fontSize: 20,
+    fontWeight: '800',
+    marginBottom: 10,
+  },
+  outcomePill: {
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  outcomeGood: {
+    backgroundColor: 'rgba(34, 168, 107, 0.15)',
+    borderColor: 'rgba(34, 168, 107, 0.5)',
+  },
+  outcomeBad: {
+    backgroundColor: 'rgba(224, 72, 72, 0.15)',
+    borderColor: 'rgba(224, 72, 72, 0.5)',
+  },
+  outcomeText: {
+    color: PALETTE.textPrimary,
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  dealScoreBox: {
+    width: '100%',
+    marginTop: 10,
+    backgroundColor: 'rgba(0, 0, 0, 0.22)',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  dealScoreLine: {
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.25)',
-    borderRadius: 14,
-    paddingVertical: 11,
+    justifyContent: 'space-between',
   },
-  scoreCol: {
+  dealTeamName: {
     flex: 1,
-    alignItems: 'center',
-  },
-  divider: {
-    width: 1,
-    height: 42,
-    backgroundColor: PALETTE.surfaceBorder,
-  },
-  colTeam: {
     color: PALETTE.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  colBig: {
-    color: PALETTE.textPrimary,
-    fontSize: 27,
-    fontWeight: '900',
-    marginVertical: 2,
-  },
-  colSub: {
-    color: PALETTE.textMuted,
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  awardBox: {
-    marginTop: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  awardBoxGood: {
-    backgroundColor: 'rgba(34, 168, 107, 0.16)',
-    borderColor: '#22A86B',
-  },
-  awardBoxBad: {
-    backgroundColor: 'rgba(224, 72, 72, 0.16)',
-    borderColor: PALETTE.danger,
-  },
-  awardText: {
-    color: PALETTE.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  eggsNotice: {
-    marginTop: 8,
-    backgroundColor: PALETTE.goldDim,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  eggsNoticeText: {
-    color: PALETTE.goldSoft,
-    fontSize: 12,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  winsBanner: {
-    marginTop: 10,
-    backgroundColor: 'rgba(229, 185, 78, 0.14)',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(229, 185, 78, 0.35)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    width: '100%',
-    alignItems: 'center',
-  },
-  winsBannerText: {
-    color: PALETTE.goldSoft,
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: '700',
+  },
+  dealTeamRight: {
+    textAlign: 'right',
+  },
+  dealBigScore: {
+    color: PALETTE.textPrimary,
+    fontSize: 22,
+    fontWeight: '900',
+    marginHorizontal: 8,
+  },
+  dealTricksSub: {
+    color: PALETTE.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 2,
   },
   barsSection: {
     width: '100%',
     gap: 8,
-    marginTop: 10,
+    marginTop: 12,
   },
   barGroup: {
     gap: 4,
@@ -591,7 +563,7 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     gap: 10,
-    marginTop: 12,
+    marginTop: 14,
   },
   secondaryBtn: {
     flex: 1,

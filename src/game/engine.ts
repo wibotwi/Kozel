@@ -302,12 +302,12 @@ export function startTrumpReveal(
     };
   }
 
-  // Style 3: fourTableCards
+  // Style 3: fourTableCards — 1 open card on table + 7 cards in hand per player;
+  // those 4 open cards are Trick #1 and decide trump (reshuffle if ♣6/♣7 catches opposing ♣Q).
   const firstOpen = deck[0];
   const firstSeven = deck.slice(1, 8);
   const partialHands = emptyHands();
   partialHands[chooser] = sortHandPreTrump(firstSeven, mode);
-  const immediateReason = getImmediateReshuffleReason(firstOpen, mode);
 
   const reveal: TrumpRevealState = {
     style: 'fourTableCards',
@@ -317,8 +317,8 @@ export function startTrumpReveal(
     nextDeckIndex: 8,
     blindHand: [],
     partialHands,
-    needsRedeal: immediateReason !== null,
-    redealReason: immediateReason,
+    needsRedeal: false,
+    redealReason: null,
     redealCount: prevRedealCount,
     decidedTrump: null,
     awaitingSuitChoice: false,
@@ -405,16 +405,20 @@ export function advanceTrumpReveal(
       [nextSeat]: sortHandPreTrump(sevenCards, mode),
     };
 
-    const immediateReason = getImmediateReshuffleReason(openCard, mode);
     let decidedTrump: Suit | null = null;
-    let needsRedeal = immediateReason !== null;
-    let redealReason: TrumpRevealState['redealReason'] = immediateReason;
+    let needsRedeal = false;
+    let redealReason: TrumpRevealState['redealReason'] = null;
 
-    if (!needsRedeal && nextRevealed.length === 4) {
-      decidedTrump = decideTrumpFromFourCards(nextRevealed, mode);
-      if (decidedTrump === null) {
-        needsRedeal = true;
-        redealReason = 'threeHighCards';
+    if (nextRevealed.length === 4) {
+      const candidateTrump = decideTrumpFromFourCards(nextRevealed, mode);
+      if (candidateTrump !== null) {
+        const trick1 = resolveTrick(nextRevealed, candidateTrump, mode);
+        if (trick1.caughtQueenOfClubs) {
+          needsRedeal = true;
+          redealReason = 'queenCaughtOnTable';
+        } else {
+          decidedTrump = candidateTrump;
+        }
       }
     }
 
@@ -513,19 +517,26 @@ export function finalizeTrumpReveal(state: GameState): GameState {
   if (reveal.style === 'fourTableCards') {
     const hands = emptyHands();
     for (const entry of reveal.revealedCards) {
-      const combined = [entry.card, ...reveal.partialHands[entry.seat]];
-      hands[entry.seat] = sortHand(combined, trump, mode);
+      // The 4 open table cards ARE Trick #1; each player plays the remaining 7 tricks with their 7 cards
+      hands[entry.seat] = sortHand(reveal.partialHands[entry.seat], trump, mode);
     }
 
-    // Low-points (<=13) redeal is auto-skipped in B3 (fourTableCards)
+    const trick1 = resolveTrick(reveal.revealedCards, trump, mode);
+
+    // Low-points (<=13) redeal is auto-skipped in B3 (fourTableCards) because players have 7 cards
     return enterDealChecksOrPlay(
       {
         ...state,
         trumpSuit: trump,
         trumpReveal: null,
         hands,
-        currentTurn: chooser,
-        trickLeader: chooser,
+        playedCards: reveal.revealedCards.map((entry) => entry.card),
+        teamARoundPoints: trick1.winnerTeam === 'A' ? trick1.points : 0,
+        teamBRoundPoints: trick1.winnerTeam === 'B' ? trick1.points : 0,
+        teamATricks: trick1.winnerTeam === 'A' ? 1 : 0,
+        teamBTricks: trick1.winnerTeam === 'B' ? 1 : 0,
+        currentTurn: trick1.winnerSeat,
+        trickLeader: trick1.winnerSeat,
       },
       true
     );

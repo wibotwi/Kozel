@@ -94,7 +94,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                     <Text style={styles.statLabel}>{t.statsBestStreak}</Text>
                   </View>
                   <View style={styles.statTile}>
-                    <Text style={styles.statMed}>🐐 {stats.tailsWins}</Text>
+                    <Text style={styles.statMed}>✨ {stats.tailsWins}</Text>
                     <Text style={styles.statLabel}>{t.statsTailsWins}</Text>
                   </View>
                 </View>
@@ -154,7 +154,7 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                           )}
                           {g.wonWithTails && (
                             <Text style={[styles.metaChip, styles.goldChip]}>
-                              🐐 14+
+                              ✨ 14+
                             </Text>
                           )}
                           {g.gameEndTitle === 'blind' && (

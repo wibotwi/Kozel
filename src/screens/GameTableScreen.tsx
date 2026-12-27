@@ -551,11 +551,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     const rev = state.trumpReveal;
     if (rev.needsRedeal) {
       statusBanner =
-        rev.redealReason === 'queenOfClubs'
-          ? t.revealRedealQueenBanner
-          : rev.redealReason === 'topTrump'
-            ? t.revealRedealTopTrumpBanner(state.roundTopTrumpMode)
-            : t.revealRedealBanner;
+        rev.redealReason === 'queenCaughtOnTable'
+          ? t.revealRedealQueenCaughtBanner(state.roundTopTrumpMode)
+          : rev.redealReason === 'queenOfClubs'
+            ? t.revealRedealQueenBanner
+            : rev.redealReason === 'topTrump'
+              ? t.revealRedealTopTrumpBanner(state.roundTopTrumpMode)
+              : t.revealRedealBanner;
       statusHighlight = true;
     } else if (rev.decidedTrump) {
       statusBanner = t.revealDecidedBanner(t.suitNames[rev.decidedTrump]);
@@ -984,11 +986,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             {rev.needsRedeal && (
               <View style={styles.redealCallout}>
                 <Text style={styles.redealCalloutText}>
-                  {rev.redealReason === 'queenOfClubs'
-                    ? t.revealRedealQueenBanner
-                    : rev.redealReason === 'topTrump'
-                      ? t.revealRedealTopTrumpBanner(state.roundTopTrumpMode)
-                      : t.revealRedealBanner}
+                  {rev.redealReason === 'queenCaughtOnTable'
+                    ? t.revealRedealQueenCaughtBanner(state.roundTopTrumpMode)
+                    : rev.redealReason === 'queenOfClubs'
+                      ? t.revealRedealQueenBanner
+                      : rev.redealReason === 'topTrump'
+                        ? t.revealRedealTopTrumpBanner(state.roundTopTrumpMode)
+                        : t.revealRedealBanner}
                 </Text>
               </View>
             )}

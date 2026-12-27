@@ -447,24 +447,36 @@ describe('♣J First Trump, Allow/Disallow B2/B3 Toggles & Immediate ♣Q/♣7/�
     }
   });
 
-  it('decideTrumpFromFourCards picks majority suit and returns null if all high cards', () => {
+  it('decideTrumpFromFourCards uses first normal card, or first special if all 4 are specials', () => {
+    // 1st card is ♠9 (normal) -> Spades is trump, none of ♥9 / ♥K / ♠8 override it
     expect(
       decideTrumpFromFourCards([
-        { seat: 0, card: createCard('hearts', '9') },
-        { seat: 1, card: createCard('spades', 'A') },
-        { seat: 2, card: createCard('hearts', '8') },
-        { seat: 3, card: createCard('clubs', 'Q') },
+        { seat: 0, card: createCard('spades', '9') },
+        { seat: 1, card: createCard('hearts', '9') },
+        { seat: 2, card: createCard('hearts', 'K') },
+        { seat: 3, card: createCard('spades', '8') },
+      ])
+    ).toBe('spades');
+
+    // 1st card is special (♥Q), 2nd is normal (♦10) -> Diamonds is trump
+    expect(
+      decideTrumpFromFourCards([
+        { seat: 0, card: createCard('hearts', 'Q') },
+        { seat: 1, card: createCard('diamonds', '10') },
+        { seat: 2, card: createCard('spades', 'A') },
+        { seat: 3, card: createCard('clubs', '9') },
+      ])
+    ).toBe('diamonds');
+
+    // All 4 cards are special trumps -> 1st special (♥J) names the trump suit
+    expect(
+      decideTrumpFromFourCards([
+        { seat: 0, card: createCard('hearts', 'J') },
+        { seat: 1, card: createCard('diamonds', 'Q') },
+        { seat: 2, card: createCard('spades', 'J') },
+        { seat: 3, card: createCard('spades', 'Q') },
       ])
     ).toBe('hearts');
-
-    expect(
-      decideTrumpFromFourCards([
-        { seat: 0, card: createCard('clubs', 'Q') },
-        { seat: 1, card: createCard('spades', 'J') },
-        { seat: 2, card: createCard('clubs', '7') },
-        { seat: 3, card: createCard('diamonds', 'J') },
-      ])
-    ).toBeNull();
   });
 });
 
@@ -1113,18 +1125,92 @@ describe('v1.4.0 Rules: <=13 pts redeal, 4 Queens order/reshuffle, clear score, 
     expect(oneEyed14.summary.wonWithTails).toBe(true);
   });
 
-  it('identifies the exact winning seat in 4 Table Cards (B3) trump reveal', () => {
+  it('B3 (4 Table Cards): plays the 4 open cards as Trick #1, leaves 7 cards each, and reshuffles if ♣6 catches opposing ♣Q', () => {
+    // 1) User's exact example: 1st = ♠9, 2nd = ♥9, 3rd = ♥K, 4th = ♠8 -> Spades trump, Seat 0 wins Trick #1
     const revealed = [
-      { seat: 1 as Seat, card: createCard('diamonds', '10') },
+      { seat: 0 as Seat, card: createCard('spades', '9') },
+      { seat: 1 as Seat, card: createCard('hearts', '9') },
       { seat: 2 as Seat, card: createCard('hearts', 'K') },
-      { seat: 3 as Seat, card: createCard('diamonds', 'A') },
-      { seat: 0 as Seat, card: createCard('clubs', 'Q') },
+      { seat: 3 as Seat, card: createCard('spades', '8') },
     ];
-    const suit = decideTrumpFromFourCards(revealed, 'seven');
-    expect(suit).toBe('diamonds');
-    // Seat 3 has ♦A which beats Seat 1's ♦10
-    expect(getFourCardsWinningSeat(revealed, suit!, 'seven')).toBe(3);
+    const suit = decideTrumpFromFourCards(revealed, 'six');
+    expect(suit).toBe('spades');
+    expect(getFourCardsWinningSeat(revealed, suit!, 'six')).toBe(0);
+
+    // 2) Full B3 deal leaves 7 cards per hand and credits Trick #1
+    const rng = seededRng(88);
+    let b3 = startNextRound(
+      {
+        ...createNewMatch(
+          { topTrumpMode: 'six', allowSingleTrumpSwap: false, fourQueensRule: 'off' },
+          rng
+        ),
+        phase: 'roundOver',
+      },
+      rng
+    );
+    b3 = startTrumpReveal(b3, 'fourTableCards', rng);
+    // Advance until all 4 cards are revealed and decided (re-rolling if ♣6 catches ♣Q)
+    let guard = 0;
+    while (b3.phase === 'revealingTrump' && !b3.trumpReveal?.decidedTrump && guard < 40) {
+      b3 = advanceTrumpReveal(b3, rng);
+      guard++;
+    }
+    expect(b3.trumpReveal?.decidedTrump).not.toBeNull();
+    const expectedWinner = getFourCardsWinningSeat(
+      b3.trumpReveal!.revealedCards,
+      b3.trumpReveal!.decidedTrump!,
+      'six'
+    );
+    const finalized = finalizeTrumpReveal(b3);
+    expect(finalized.phase).toBe('playing');
+    expect(finalized.hands[0]).toHaveLength(7);
+    expect(finalized.hands[1]).toHaveLength(7);
+    expect(finalized.hands[2]).toHaveLength(7);
+    expect(finalized.hands[3]).toHaveLength(7);
+    expect(finalized.playedCards).toHaveLength(4);
+    expect(finalized.teamATricks + finalized.teamBTricks).toBe(1);
+    expect(finalized.currentTurn).toBe(expectedWinner);
+
+    // 3) ♣6 catching opposing ♣Q on the 4 table cards triggers reshuffle
+    const rest = createDeck('six').filter(
+      (c) => !['9_spades', 'Q_clubs', '8_hearts', '6_clubs'].includes(c.id)
+    );
+    const craftedDeck = [
+      createCard('spades', '9'),
+      ...rest.slice(0, 7),
+      createCard('clubs', 'Q'), // seat 1 (Team B)
+      ...rest.slice(7, 14),
+      createCard('clubs', '6'), // seat 2 (Team A) catches seat 1's ♣Q!
+      ...rest.slice(14, 21),
+      createCard('hearts', '8'),
+      ...rest.slice(21, 28),
+    ];
+    let catchState = startTrumpReveal(
+      { ...b3, phase: 'chooseRevealStyle', trumpChooserSeat: 0, roundTopTrumpMode: 'six' },
+      'fourTableCards',
+      rng
+    );
+    catchState = {
+      ...catchState,
+      trumpReveal: {
+        ...catchState.trumpReveal!,
+        deck: craftedDeck,
+        revealedCards: [{ seat: 0, card: craftedDeck[0] }],
+        nextDeckIndex: 8,
+        partialHands: { 0: craftedDeck.slice(1, 8), 1: [], 2: [], 3: [] },
+        decidedTrump: null,
+        needsRedeal: false,
+        redealReason: null,
+      },
+    };
+    catchState = advanceTrumpReveal(catchState, rng);
+    catchState = advanceTrumpReveal(catchState, rng);
+    catchState = advanceTrumpReveal(catchState, rng);
+    expect(catchState.trumpReveal?.needsRedeal).toBe(true);
+    expect(catchState.trumpReveal?.redealReason).toBe('queenCaughtOnTable');
   });
 });
+
 
 
