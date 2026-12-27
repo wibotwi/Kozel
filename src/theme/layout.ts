@@ -48,9 +48,9 @@ export function useTableLayout(): TableLayout {
 
     // Base hand card size scales smoothly with both width and height
     const rawHandWidth = isTablet
-      ? clamp(usableWidth * 0.125, 86, 124)
+      ? clamp(usableWidth * 0.12, 84, 120)
       : isLandscape
-        ? clamp(height * 0.16, 56, 82)
+        ? clamp(height * 0.145, 48, 68)
         : clamp(usableWidth * 0.195, 62, 86);
 
     const handCardWidth = Math.round(rawHandWidth);
@@ -59,19 +59,25 @@ export function useTableLayout(): TableLayout {
     // Ensure 8 cards always fit cleanly inside usableWidth with comfortable touch targets
     const maxHandSpan = usableWidth - 12;
     const idealStep = Math.floor((maxHandSpan - handCardWidth) / 7);
-    const handStep = clamp(idealStep, Math.round(handCardWidth * 0.44), Math.round(handCardWidth * 0.88));
+    const handStep = clamp(
+      idealStep,
+      Math.round(handCardWidth * 0.44),
+      Math.round(handCardWidth * 0.92)
+    );
     const handOverlap = handStep - handCardWidth; // negative or small gap
 
     const trickCardWidth = Math.round(
       isTablet
-        ? clamp(handCardWidth * 0.9, 76, 110)
+        ? clamp(handCardWidth * 0.88, 74, 108)
         : isLandscape
-          ? clamp(handCardWidth * 0.88, 52, 74)
+          ? clamp(height * 0.135, 44, 62)
           : clamp(handCardWidth * 0.86, 54, 76)
     );
     const trickCardHeight = Math.round(trickCardWidth * 1.42);
 
-    const miniCardWidth = Math.round(isTablet ? 28 : isCompactPhone ? 16 : 20);
+    const miniCardWidth = Math.round(
+      isTablet ? 26 : isLandscape ? 14 : isCompactPhone ? 16 : 20
+    );
     const miniCardHeight = Math.round(miniCardWidth * 1.42);
 
     const scale = isTablet ? 1.18 : isCompactPhone ? 0.92 : 1;

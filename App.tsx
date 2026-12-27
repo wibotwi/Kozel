@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NewGameSetupModal } from './src/components/NewGameSetupModal';
 import { RulesModal } from './src/components/RulesModal';
@@ -49,6 +49,9 @@ function mergeSettings(
 }
 
 export default function App() {
+  const { width, height } = useWindowDimensions();
+  const isLandscape = width > height;
+
   const [hydrated, setHydrated] = useState(false);
   const [screen, setScreen] = useState<Screen>('menu');
   const [settings, setSettings] = useState<GameSettings>(() => ({
@@ -191,7 +194,7 @@ export default function App() {
   if (!hydrated) {
     return (
       <SafeAreaProvider>
-        <StatusBar style="light" />
+        <StatusBar style="light" hidden={isLandscape} />
         <View style={styles.loadingScreen}>
           <ActivityIndicator size="large" color={PALETTE.gold} />
         </View>
@@ -201,7 +204,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
+      <StatusBar style="light" hidden={isLandscape} />
 
       {screen === 'table' && savedGame ? (
         <GameTableScreen

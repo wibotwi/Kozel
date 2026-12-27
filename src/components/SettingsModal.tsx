@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -13,8 +13,6 @@ import {
   AiDifficulty,
   AiSeat,
   AiSpeed,
-  CardBackStyle,
-  CardFaceStyle,
   Even30Rule,
   GameSettings,
   Language,
@@ -24,6 +22,8 @@ import {
 } from '../game/types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { PALETTE } from '../theme/layout';
+import { CardBackPickerModal } from './CardBackPickerModal';
+import { CardFacePickerModal } from './CardFacePickerModal';
 import { CardBack, PlayingCard } from './PlayingCard';
 
 interface SettingsModalProps {
@@ -35,7 +35,7 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-const PREVIEW_CARD = createCard('hearts', 'A');
+const PREVIEW_CARD = createCard('hearts', 'K');
 const AI_SEATS: AiSeat[] = [2, 1, 3];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -46,10 +46,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   showNewMatchButton = true,
   onClose,
 }) => {
+  const [facePickerOpen, setFacePickerOpen] = useState(false);
+  const [backPickerOpen, setBackPickerOpen] = useState(false);
+
   const t = TRANSLATIONS[settings.language];
 
-  const faceStyles: CardFaceStyle[] = ['classic', 'russian', 'minimal'];
-  const backStyles: CardBackStyle[] = ['crimson', 'navy', 'emerald', 'obsidian'];
   const difficulties: AiDifficulty[] = ['easy', 'medium', 'hard'];
   const speeds: { key: AiSpeed; label: string }[] = [
     { key: 'fast', label: t.speedFast },
@@ -89,54 +90,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
-            {/* Section 1: Card Appearance */}
+            {/* Section 1: Card Appearance (each opens its own dedicated full-page picker) */}
             <Text style={styles.sectionHeader}>{t.settingsSectionAppearance}</Text>
 
-            <Text style={styles.label}>{t.settingCardFace}</Text>
-            <View style={styles.previewGrid}>
-              {faceStyles.map((styleKey) => {
-                const active = settings.cardFaceStyle === styleKey;
-                return (
-                  <Pressable
-                    key={styleKey}
-                    onPress={() => onUpdate({ cardFaceStyle: styleKey })}
-                    style={[styles.previewTile, active && styles.previewTileActive]}
-                  >
-                    <PlayingCard
-                      card={PREVIEW_CARD}
-                      trumpSuit="clubs"
-                      topTrumpMode={settings.topTrumpMode}
-                      language={settings.language}
-                      faceStyle={styleKey}
-                      width={44}
-                      height={62}
-                    />
-                    <Text style={[styles.previewLabel, active && styles.previewLabelActive]}>
-                      {t.cardFaceLabels[styleKey]}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Pressable
+              onPress={() => setFacePickerOpen(true)}
+              style={({ pressed }) => [
+                styles.pickerRow,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <PlayingCard
+                card={PREVIEW_CARD}
+                trumpSuit="clubs"
+                topTrumpMode={settings.topTrumpMode}
+                language={settings.language}
+                faceStyle={settings.cardFaceStyle}
+                width={42}
+                height={60}
+                hideTrumpBadges
+              />
+              <View style={styles.pickerCopy}>
+                <Text style={styles.pickerTitle}>{t.settingCardFace}</Text>
+                <Text style={styles.pickerValue}>
+                  {t.cardFaceLabels[settings.cardFaceStyle]}
+                </Text>
+                <Text style={styles.pickerSub} numberOfLines={1}>
+                  {t.cardFaceDescs[settings.cardFaceStyle]}
+                </Text>
+              </View>
+              <Text style={styles.chevron}>›</Text>
+            </Pressable>
 
-            <Text style={styles.label}>{t.settingCardBack}</Text>
-            <View style={styles.previewGrid}>
-              {backStyles.map((backKey) => {
-                const active = settings.cardBackStyle === backKey;
-                return (
-                  <Pressable
-                    key={backKey}
-                    onPress={() => onUpdate({ cardBackStyle: backKey })}
-                    style={[styles.previewTile, active && styles.previewTileActive]}
-                  >
-                    <CardBack width={38} height={54} backStyle={backKey} />
-                    <Text style={[styles.previewLabel, active && styles.previewLabelActive]}>
-                      {t.cardBackLabels[backKey]}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Pressable
+              onPress={() => setBackPickerOpen(true)}
+              style={({ pressed }) => [
+                styles.pickerRow,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <CardBack
+                width={42}
+                height={60}
+                backStyle={settings.cardBackStyle}
+              />
+              <View style={styles.pickerCopy}>
+                <Text style={styles.pickerTitle}>{t.settingCardBack}</Text>
+                <Text style={styles.pickerValue}>
+                  {t.cardBackLabels[settings.cardBackStyle]}
+                </Text>
+              </View>
+              <Text style={styles.chevron}>›</Text>
+            </Pressable>
 
             {/* Section 2: Game Rules */}
             <Text style={styles.sectionHeader}>{t.settingsSectionRules}</Text>
@@ -418,6 +423,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </View>
         </View>
       </View>
+
+      <CardFacePickerModal
+        visible={facePickerOpen}
+        selected={settings.cardFaceStyle}
+        topTrumpMode={settings.topTrumpMode}
+        language={settings.language}
+        onSelect={(style) => onUpdate({ cardFaceStyle: style })}
+        onClose={() => setFacePickerOpen(false)}
+      />
+
+      <CardBackPickerModal
+        visible={backPickerOpen}
+        selected={settings.cardBackStyle}
+        language={settings.language}
+        onSelect={(style) => onUpdate({ cardBackStyle: style })}
+        onClose={() => setBackPickerOpen(false)}
+      />
     </Modal>
   );
 };
@@ -646,5 +668,41 @@ const styles = StyleSheet.create({
   },
   perBotBtnTextActive: {
     color: '#191204',
+  },
+  pickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: 'rgba(0, 0, 0, 0.25)',
+    borderWidth: 1,
+    borderColor: PALETTE.surfaceBorder,
+    borderRadius: 14,
+    padding: 10,
+    marginBottom: 8,
+  },
+  pickerCopy: {
+    flex: 1,
+  },
+  pickerTitle: {
+    color: PALETTE.textMuted,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  pickerValue: {
+    color: PALETTE.goldSoft,
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  pickerSub: {
+    color: PALETTE.textSecondary,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  chevron: {
+    color: PALETTE.gold,
+    fontSize: 26,
+    fontWeight: '700',
+    paddingHorizontal: 4,
   },
 });

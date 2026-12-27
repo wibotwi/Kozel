@@ -49,7 +49,15 @@ export type ShutoutRule = 'sixPoints' | 'dryKozel';
 
 export type CardFaceStyle = 'classic' | 'russian' | 'minimal';
 
-export type CardBackStyle = 'crimson' | 'navy' | 'emerald' | 'obsidian';
+export type CardBackStyle =
+  | 'crimson'
+  | 'navy'
+  | 'emerald'
+  | 'obsidian'
+  | 'tartan'
+  | 'moroccan'
+  | 'argyle'
+  | 'gzhel';
 
 export type TrumpRevealStyle = 'openTop' | 'blindThree' | 'fourTableCards';
 

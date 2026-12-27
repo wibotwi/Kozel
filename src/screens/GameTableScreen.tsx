@@ -10,7 +10,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CardBack, PlayingCard } from '../components/PlayingCard';
 import { RoundSummaryModal } from '../components/RoundSummaryModal';
-import { RulesModal } from '../components/RulesModal';
 import { ScoreboardBar } from '../components/ScoreboardBar';
 import { SessionEndModal } from '../components/SessionEndModal';
 import { SettingsModal } from '../components/SettingsModal';
@@ -74,10 +73,10 @@ const REVEAL_STEP_MS: Record<AiSpeed, number> = {
 };
 
 const SUIT_GLYPH: Record<Suit, string> = {
-  clubs: '♣',
-  spades: '♠',
-  hearts: '♥',
-  diamonds: '♦',
+  clubs: '♣\uFE0E',
+  spades: '♠\uFE0E',
+  hearts: '♥\uFE0E',
+  diamonds: '♦\uFE0E',
 };
 
 function isRedSuit(suit: Suit): boolean {
@@ -105,7 +104,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
   onBackToMenu,
   onRequestNewGame,
 }) => {
-  const [rulesVisible, setRulesVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [sessionEndVisible, setSessionEndVisible] = useState(false);
   const [pendingAiTrump, setPendingAiTrump] = useState<{
@@ -563,6 +561,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     statusHighlight = false;
   }
 
+  const isCompactLandscape = layout.isLandscape && !layout.isTablet;
+
   const renderOpponentBadge = (seat: Seat, align: 'center' | 'left' | 'right') => {
     const isActive =
       (state.phase === 'playing' && state.currentTurn === seat) ||
@@ -573,11 +573,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     const count = state.hands[seat].length;
     const miniCount = Math.min(count, layout.isTablet ? 8 : 6);
     const horizontalCards = seat === 2;
+    const inlinePartner = isPartner && isCompactLandscape;
 
     return (
       <View
         style={[
           styles.seatContainer,
+          inlinePartner && styles.seatContainerInline,
           align === 'left' && { alignItems: 'flex-start' },
           align === 'right' && { alignItems: 'flex-end' },
         ]}
@@ -585,6 +587,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         <View
           style={[
             styles.playerPill,
+            isCompactLandscape && styles.playerPillSlim,
             isActive && styles.playerPillActive,
             {
               borderLeftWidth: 3,
@@ -601,7 +604,10 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             ]}
           />
           <Text
-            style={[styles.playerName, { fontSize: Math.round(12 * layout.scale) }]}
+            style={[
+              styles.playerName,
+              { fontSize: Math.round((isCompactLandscape ? 11 : 12) * layout.scale) },
+            ]}
           >
             {t.seatNames[seat]}
           </Text>
@@ -611,7 +617,9 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           <View
             style={[
               horizontalCards ? styles.miniRow : styles.miniStack,
-              { marginTop: horizontalCards ? 5 : 6 },
+              inlinePartner
+                ? { marginLeft: 8 }
+                : { marginTop: horizontalCards ? 4 : 5 },
             ]}
           >
             {Array.from({ length: miniCount }).map((_, idx) => (
@@ -693,15 +701,8 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     </View>
   );
 
-  const tapHintText =
-    tapAnywhereAction === null
-      ? null
-      : state.phase === 'revealingTrump' && state.trumpReveal?.needsRedeal
-        ? t.tapAnywhereToReshuffle
-        : t.tapAnywhereToContinue;
-
   const renderCenterArena = () => {
-    // AI chose trump (Round 1 ♣J or Round 2+ Blind 3) — hold clearly until user taps anywhere
+    // AI chose trump (Round 1 ♣J or Round 2+ Blind 3) — hold cleanly until user taps anywhere
     if (activeAiTrumpAnnouncement) {
       const { phase, chooserSeat, suit } = activeAiTrumpAnnouncement;
       const chooserName = t.seatNames[chooserSeat];
@@ -723,9 +724,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               {SUIT_GLYPH[suit]}
             </Text>
             <Text style={styles.announcedSuitName}>{t.suitNames[suit]}</Text>
-          </View>
-          <View style={styles.tapHintPill}>
-            <Text style={styles.tapHintText}>{t.tapAnywhereToContinue}</Text>
           </View>
         </View>
       );
@@ -783,7 +781,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         );
       }
 
-      // Style 1: Open top card(s) (1..3 cards side by side with clear high-card vs dominant-suit labels)
+      // Style 1: Open top card(s) (1..3 cards side by side, clean without obvious sub-labels)
       if (rev.style === 'openTop') {
         return (
           <View style={styles.promptPanel}>
@@ -797,7 +795,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 const isDecidingCard = rev.decidedTrump !== null && isLast;
                 return (
                   <View key={`${entry.card.id}_${idx}`} style={styles.revealCardColumn}>
-                    <Text style={styles.revealCardIndex}>#{idx + 1}</Text>
                     <PlayingCard
                       card={entry.card}
                       trumpSuit={rev.decidedTrump ?? 'clubs'}
@@ -809,21 +806,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                       highlighted={isDecidingCard}
                       hideTrumpBadges={!rev.decidedTrump}
                     />
-                    <Text
-                      style={[
-                        styles.revealCardTag,
-                        isDecidingCard
-                          ? styles.revealCardTagSuccess
-                          : styles.revealCardTagHigh,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {isDecidingCard
-                        ? t.revealNormalCardTag
-                        : isLast && rev.needsRedeal
-                          ? t.revealReshuffleCardTag
-                          : t.revealHighCardTag}
-                    </Text>
                   </View>
                 );
               })}
@@ -857,16 +839,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                     : rev.redealReason === 'topTrump'
                       ? t.revealRedealTopTrumpBanner(state.roundTopTrumpMode)
                       : t.revealRedealBanner}
-                </Text>
-              </View>
-            )}
-
-            {(rev.decidedTrump || rev.needsRedeal) && (
-              <View style={styles.tapHintPill}>
-                <Text style={styles.tapHintText}>
-                  {rev.needsRedeal
-                    ? t.tapAnywhereToReshuffle
-                    : t.tapAnywhereToContinue}
                 </Text>
               </View>
             )}
@@ -1094,9 +1066,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                   />
                 </View>
               </View>
-              <View style={styles.tapHintPill}>
-                <Text style={styles.tapHintText}>{t.tapAnywhereToContinue}</Text>
-              </View>
             </View>
           );
         }
@@ -1121,9 +1090,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 backStyle={backStyle}
               />
             </View>
-            <View style={styles.tapHintPill}>
-              <Text style={styles.tapHintText}>{t.tapAnywhereToContinue}</Text>
-            </View>
           </View>
         );
       }
@@ -1143,6 +1109,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             <Text
               style={[
                 styles.watermarkGlyph,
+                isCompactLandscape && styles.watermarkGlyphSlim,
                 {
                   color: isRedSuit(state.trumpSuit)
                     ? 'rgba(255, 107, 115, 0.24)'
@@ -1165,25 +1132,49 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     );
   };
 
-  const trickBoxWidth = Math.round(layout.trickCardWidth * 2.65);
-  const trickBoxHeight = Math.round(layout.trickCardHeight * 2.05);
-  const offsetX = Math.round(layout.trickCardWidth * 0.76);
-  const offsetY = Math.round(layout.trickCardHeight * 0.42);
+  const trickBoxWidth = Math.round(
+    layout.trickCardWidth * (isCompactLandscape ? 2.45 : 2.65)
+  );
+  const trickBoxHeight = Math.round(
+    layout.trickCardHeight * (isCompactLandscape ? 1.56 : 2.05)
+  );
+  const offsetX = Math.round(
+    layout.trickCardWidth * (isCompactLandscape ? 0.72 : 0.76)
+  );
+  const offsetY = Math.round(
+    layout.trickCardHeight * (isCompactLandscape ? 0.24 : 0.42)
+  );
 
-  const hideHandTrumpBadges =
-    state.phase === 'chooseFirstTrump' ||
+  const trumpPending =
+    (state.phase === 'chooseFirstTrump' && !activeAiTrumpAnnouncement) ||
     state.phase === 'chooseRevealStyle' ||
-    (state.phase === 'revealingTrump' && !state.trumpReveal?.decidedTrump);
+    (state.phase === 'revealingTrump' &&
+      !state.trumpReveal?.decidedTrump &&
+      !activeAiTrumpAnnouncement);
+
+  const displayedTrumpSuit = activeAiTrumpAnnouncement
+    ? activeAiTrumpAnnouncement.suit
+    : state.phase === 'revealingTrump' && state.trumpReveal?.decidedTrump
+      ? state.trumpReveal.decidedTrump
+      : state.trumpSuit;
+
+  const hideHandTrumpBadges = trumpPending;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
+    <SafeAreaView
+      style={styles.safeArea}
+      edges={
+        layout.isLandscape
+          ? ['left', 'right']
+          : ['top', 'bottom', 'left', 'right']
+      }
+    >
       {/* Top Scoreboard HUD (always interactive even while tap-anywhere overlay is active) */}
       <View style={styles.hudBarWrap}>
         <ScoreboardBar
           state={state}
           layout={layout}
           onBackToMenu={onBackToMenu}
-          onOpenRules={() => setRulesVisible(true)}
           onOpenSettings={() => setSettingsVisible(true)}
           onEndGame={handleOpenEndGame}
         />
@@ -1192,9 +1183,57 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       {/* Main Play Area (Table + Hand) with full-screen Tap-Anywhere Overlay when paused */}
       <View style={styles.playArea}>
         {/* Felt Table Surface */}
-        <View style={[styles.tableOuter, { maxWidth: layout.tableMaxWidth }]}>
-          <View style={styles.tableFelt}>
+        <View
+          style={[
+            styles.tableOuter,
+            isCompactLandscape && styles.tableOuterSlim,
+            { maxWidth: layout.tableMaxWidth },
+          ]}
+        >
+          <View
+            style={[
+              styles.tableFelt,
+              isCompactLandscape && styles.tableFeltSlim,
+            ]}
+          >
             <View pointerEvents="none" style={styles.feltInnerBorder} />
+
+            {/* On-Field Trump & Eggs Badges (top-left of felt, keeping top HUD clean) */}
+            <View pointerEvents="none" style={styles.feltTopBadges}>
+              <View
+                style={[
+                  styles.feltTrumpChip,
+                  !trumpPending && styles.feltTrumpChipActive,
+                ]}
+              >
+                {trumpPending ? (
+                  <Text style={styles.feltTrumpText}>{t.trump}: ?</Text>
+                ) : (
+                  <Text style={styles.feltTrumpText} numberOfLines={1}>
+                    <Text
+                      style={[
+                        styles.feltTrumpGlyph,
+                        {
+                          color: isRedSuit(displayedTrumpSuit)
+                            ? '#FF6B73'
+                            : '#FFFFFF',
+                        },
+                      ]}
+                    >
+                      {SUIT_GLYPH[displayedTrumpSuit]}{' '}
+                    </Text>
+                    {t.suitNames[displayedTrumpSuit].replace(/\s*[♣♠♥♦]/, '')}
+                  </Text>
+                )}
+              </View>
+              {state.pendingEggsBonus > 0 && (
+                <View style={styles.feltEggsChip}>
+                  <Text style={styles.feltEggsText}>
+                    🥚 +{state.pendingEggsBonus}
+                  </Text>
+                </View>
+              )}
+            </View>
 
             {/* North Seat (Partner) */}
             <View style={styles.northRow}>{renderOpponentBadge(2, 'center')}</View>
@@ -1206,41 +1245,60 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               <View style={styles.sideSeat}>{renderOpponentBadge(3, 'right')}</View>
             </View>
 
-            {/* Status Banner + Tap-Anywhere Prompt */}
-            <View style={styles.bannerWrap}>
+            {/* Status Banner */}
+            <View
+              style={[
+                styles.bannerWrap,
+                isCompactLandscape && styles.bannerWrapSlim,
+              ]}
+            >
               <View
                 style={[
                   styles.statusPill,
+                  isCompactLandscape && styles.statusPillSlim,
                   statusHighlight && styles.statusPillHighlight,
                 ]}
               >
                 <Text
                   style={[
                     styles.statusText,
-                    { fontSize: Math.round(13 * layout.scale) },
+                    {
+                      fontSize: Math.round(
+                        (isCompactLandscape ? 11.5 : 13) * layout.scale
+                      ),
+                    },
                     statusHighlight && styles.statusTextHighlight,
                   ]}
                 >
                   {statusBanner}
                 </Text>
               </View>
-              {tapHintText && (
-                <Text style={styles.bannerTapSubHint}>{tapHintText}</Text>
-              )}
             </View>
           </View>
         </View>
 
         {/* South Seat: Player's Interactive Fanned Hand */}
-        <View style={[styles.handDock, { maxWidth: layout.tableMaxWidth }]}>
+        <View
+          style={[
+            styles.handDock,
+            isCompactLandscape && styles.handDockSlim,
+            { maxWidth: layout.tableMaxWidth },
+          ]}
+        >
           <View style={styles.handRow}>
             {state.hands[0].map((card, index) => {
               const playable = playableIds.has(card.id);
               const dimmed = (isHumanTurn || isPickingSwapReturn) && !playable;
               const total = state.hands[0].length;
               const centerOffset = index - (total - 1) / 2;
-              const tiltDeg = layout.isTablet ? centerOffset * 1.4 : centerOffset * 1.8;
-              const arcY = Math.abs(centerOffset) * (layout.isTablet ? 2.2 : 1.8);
+              const tiltDeg = isCompactLandscape
+                ? centerOffset * 1.1
+                : layout.isTablet
+                  ? centerOffset * 1.4
+                  : centerOffset * 1.8;
+              const arcY =
+                Math.abs(centerOffset) *
+                (isCompactLandscape ? 1.1 : layout.isTablet ? 2.2 : 1.8);
 
               return (
                 <View
@@ -1280,24 +1338,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
             onPress={tapAnywhereAction}
             style={styles.tapAnywhereOverlay}
             accessibilityRole="button"
-            accessibilityLabel={tapHintText ?? t.tapAnywhereToContinue}
           />
         )}
       </View>
 
       {/* Modals */}
-      <RulesModal
-        visible={rulesVisible}
-        language={state.settings.language}
-        trumpSuit={state.trumpSuit}
-        topTrumpMode={state.roundTopTrumpMode}
-        even30Rule={state.settings.even30Rule}
-        scoringMode={state.settings.scoringMode}
-        shutoutRule={state.settings.shutoutRule}
-        faceStyle={faceStyle}
-        onClose={() => setRulesVisible(false)}
-      />
-
       <SettingsModal
         visible={settingsVisible}
         settings={state.settings}
@@ -1740,30 +1785,87 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '900',
   },
-  tapHintPill: {
-    marginTop: 12,
-    backgroundColor: 'rgba(229, 185, 78, 0.22)',
-    borderWidth: 1,
-    borderColor: PALETTE.gold,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  tapHintText: {
-    color: PALETTE.goldSoft,
-    fontSize: 12,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
   fourCardsWrap: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bannerTapSubHint: {
-    marginTop: 4,
+  seatContainerInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playerPillSlim: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  tableOuterSlim: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  tableFeltSlim: {
+    borderRadius: 18,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  feltTopBadges: {
+    position: 'absolute',
+    top: 10,
+    left: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    zIndex: 5,
+  },
+  feltTrumpChip: {
+    backgroundColor: 'rgba(5, 22, 16, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(229, 185, 78, 0.45)',
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  feltTrumpChipActive: {
+    backgroundColor: 'rgba(5, 22, 16, 0.82)',
+    borderColor: PALETTE.gold,
+  },
+  feltTrumpText: {
     color: PALETTE.goldSoft,
-    fontSize: 11.5,
-    fontWeight: '700',
-    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  feltTrumpGlyph: {
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  feltEggsChip: {
+    backgroundColor: 'rgba(217, 107, 67, 0.32)',
+    borderWidth: 1,
+    borderColor: PALETTE.teamBBadge,
+    borderRadius: 9,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  feltEggsText: {
+    color: '#FFD2BF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  bannerWrapSlim: {
+    marginTop: 0,
+  },
+  statusPillSlim: {
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  handDockSlim: {
+    paddingTop: 2,
+    paddingBottom: 4,
+    minHeight: 0,
+  },
+  watermarkGlyphSlim: {
+    fontSize: 38,
+    lineHeight: 42,
   },
 });

@@ -125,6 +125,7 @@ export interface Translations {
   settingCardFace: string;
   settingCardBack: string;
   cardFaceLabels: Record<CardFaceStyle, string>;
+  cardFaceDescs: Record<CardFaceStyle, string>;
   cardBackLabels: Record<CardBackStyle, string>;
   settingScoringMode: string;
   settingScoringPenalty: string;
@@ -373,13 +374,22 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     cardFaceLabels: {
       classic: 'Классика',
       russian: 'Атласная',
-      minimal: 'Яркая',
+      minimal: 'Современная (4 цвета)',
+    },
+    cardFaceDescs: {
+      classic: 'Европейские гравированные портреты и классические масти',
+      russian: 'Русская «Атласная» колода на тёплой бумаге с золотой рамкой',
+      minimal: 'Ар-деко гербы и 4 ярких цвета мастей (♥ ♦ ♣ ♠)',
     },
     cardBackLabels: {
-      crimson: 'Бордо',
-      navy: 'Синяя',
+      crimson: 'Бордо Дамаск',
+      navy: 'Сапфир',
       emerald: 'Изумруд',
-      obsidian: 'Ночь',
+      obsidian: 'Ар-Деко Ночь',
+      tartan: 'Шотландка',
+      moroccan: 'Мозаика',
+      argyle: 'Ромбы',
+      gzhel: 'Гжель',
     },
     settingScoringMode: 'Счёт игры (до 12)',
     settingScoringPenalty: 'Штрафные очки',
@@ -663,15 +673,24 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingCardFace: 'Card Style',
     settingCardBack: 'Card Background',
     cardFaceLabels: {
-      classic: 'Classic',
-      russian: 'Atlas',
-      minimal: 'Modern',
+      classic: 'Classic Royal',
+      russian: 'Russian Atlas',
+      minimal: 'Modern (4-Color)',
+    },
+    cardFaceDescs: {
+      classic: 'Engraved European court portraits & traditional suit pips',
+      russian: 'Vintage Russian Atlas deck on warm satin paper with gold trim',
+      minimal: 'Art-Deco heraldic crests & crisp 4-color suits (♥ ♦ ♣ ♠)',
     },
     cardBackLabels: {
-      crimson: 'Crimson',
-      navy: 'Navy',
-      emerald: 'Emerald',
-      obsidian: 'Noir',
+      crimson: 'Crimson Damask',
+      navy: 'Royal Sapphire',
+      emerald: 'Emerald Filigree',
+      obsidian: 'Noir Art-Deco',
+      tartan: 'Royal Tartan',
+      moroccan: 'Moroccan Tile',
+      argyle: 'Classic Argyle',
+      gzhel: 'Gzhel Porcelain',
     },
     settingScoringMode: 'Scoring Mode (to 12)',
     settingScoringPenalty: 'Penalty Points',
