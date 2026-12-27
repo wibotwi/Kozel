@@ -95,6 +95,10 @@ export interface Translations {
   dominantSuitLabel: string;
   startRoundBtn: string;
   redealNowBtn: string;
+  tapAnywhereToContinue: string;
+  tapAnywhereToReshuffle: string;
+  aiChoseFirstTrumpTitle: (name: string) => string;
+  aiChoseBlindTrumpTitle: (name: string) => string;
 
   // Single-trump partner swap
   swapHumanOfferTitle: string;
@@ -334,6 +338,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     dominantSuitLabel: 'Козырь',
     startRoundBtn: 'Играть',
     redealNowBtn: 'Перетасовать',
+    tapAnywhereToContinue: 'Нажмите в любом месте экрана, чтобы продолжить',
+    tapAnywhereToReshuffle: 'Нажмите в любом месте экрана для перетасовки',
+    aiChoseFirstTrumpTitle: (name) => `${name} держит ♣Валет и выбрал козырь`,
+    aiChoseBlindTrumpTitle: (name) => `${name} посмотрел 3 карты и выбрал козырь`,
 
     swapHumanOfferTitle: 'У вас 1 козырь — отдать напарнику?',
     swapHumanOfferDesc:
@@ -622,6 +630,10 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     dominantSuitLabel: 'Trump',
     startRoundBtn: 'Play Round',
     redealNowBtn: 'Reshuffle',
+    tapAnywhereToContinue: 'Tap anywhere on screen to continue',
+    tapAnywhereToReshuffle: 'Tap anywhere on screen to reshuffle',
+    aiChoseFirstTrumpTitle: (name) => `${name} holds ♣Jack and chose trump`,
+    aiChoseBlindTrumpTitle: (name) => `${name} checked 3 blind cards and chose trump`,
 
     swapHumanOfferTitle: 'You have 1 trump — give to Partner?',
     swapHumanOfferDesc:
