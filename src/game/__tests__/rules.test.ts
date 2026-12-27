@@ -5,18 +5,22 @@ import {
   chooseAiTrumpRevealStyle,
 } from '../ai';
 import {
+  acceptFourQueensOrder,
   acceptHumanGiveTrumpToPartner,
   advanceTrumpReveal,
   beginPickReturnCard,
   collectCompletedTrick,
   completeHumanReturnCardSwap,
+  confirmDealCheck,
   continueAfterSwapResult,
   createNewMatch,
   declineTrumpSwap,
+  enterDealChecksOrPlay,
   enterPostDealPhase,
   finalizeTrumpReveal,
   pickBlindThreeTrump,
   playCard,
+  redealCurrentRound,
   selectFirstTrump,
   startNextRound,
   startTrumpReveal,
@@ -27,9 +31,12 @@ import {
   createDeck,
   decideTrumpFromFourCards,
   evaluateRoundOutcome,
+  findFourQueensHolder,
+  findLowPointsHand,
   getAiDifficultyForSeat,
   getAllowedRevealStyles,
   getCardPoints,
+  getFourCardsWinningSeat,
   getLegalMoves,
   getLegalSwapReturnCards,
   getOrderedTrumpCards,
@@ -636,6 +643,12 @@ describe('Full AI match simulation across difficulties, modes & cumulative wins'
           } else {
             state = advanceTrumpReveal(state, rng);
           }
+        } else if (state.phase === 'dealCheck' && state.dealCheck) {
+          if (state.dealCheck.kind === 'fourQueensHumanPrompt') {
+            state = acceptFourQueensOrder(state);
+          } else {
+            state = confirmDealCheck(state, rng);
+          }
         } else if (state.phase === 'trumpSwap' && state.trumpSwap) {
           if (state.trumpSwap.step === 'humanOffer') {
             state = acceptHumanGiveTrumpToPartner(state);
@@ -662,7 +675,10 @@ describe('Full AI match simulation across difficulties, modes & cumulative wins'
         } else if (state.phase === 'trickComplete') {
           state = collectCompletedTrick(state);
         } else if (state.phase === 'roundOver') {
-          if (state.lastRoundSummary?.reason !== 'queenCaught') {
+          if (
+            state.lastRoundSummary?.reason !== 'queenCaught' &&
+            state.lastRoundSummary?.reason !== 'fourQueensFailed'
+          ) {
             expect(state.teamARoundPoints + state.teamBRoundPoints).toBe(120);
           }
           state = startNextRound(state, rng);
@@ -674,7 +690,7 @@ describe('Full AI match simulation across difficulties, modes & cumulative wins'
 
       // Starting next game preserves cumulative game wins & resets 0..12 score
       const nextGame = startNextRound(state, rng);
-      expect(nextGame.phase).toBe('chooseFirstTrump');
+      expect(['chooseFirstTrump', 'dealCheck']).toContain(nextGame.phase);
       expect(nextGame.teamAScore).toBe(0);
       expect(nextGame.teamBScore).toBe(0);
       expect(nextGame.teamAGamesWon).toBe(state.teamAGamesWon);
@@ -686,7 +702,10 @@ describe('Full AI match simulation across difficulties, modes & cumulative wins'
 describe('Live mid-game rule switching, per-seat AI levels & Red/Black teams', () => {
   it('immediately converts ♣7 ↔ ♣6 across hands, tricks, and played cards mid-game', () => {
     const rng = seededRng(99);
-    let state = createNewMatch({ topTrumpMode: 'seven', allowSingleTrumpSwap: false }, rng);
+    let state = createNewMatch(
+      { topTrumpMode: 'seven', allowSingleTrumpSwap: false, redealUnder13Points: false },
+      rng
+    );
     state = selectFirstTrump(state, 'hearts');
 
     const allCardsBefore = [
@@ -745,4 +764,367 @@ describe('Live mid-game rule switching, per-seat AI levels & Red/Black teams', (
     expect(redEn.teamBName).toBe('Blacks');
   });
 });
+
+describe('v1.4.0 Rules: <=13 pts redeal, 4 Queens order/reshuffle, clear score, Eggs config, Blind/One-Eyed & B3 winner', () => {
+  it('triggers lowPointsRedeal for <=13 pts on 8-card hand, and auto-skips in B3 (fourTableCards)', () => {
+    const lowHands = {
+      0: [
+        createCard('clubs', '7'), // 0
+        createCard('spades', '7'), // 0
+        createCard('hearts', '7'), // 0
+        createCard('diamonds', '7'), // 0
+        createCard('clubs', '8'), // 0
+        createCard('spades', '8'), // 0
+        createCard('hearts', 'K'), // 4
+        createCard('diamonds', 'K'), // 4  -> total = 8 pts (<= 13)
+      ],
+      1: [
+        createCard('clubs', 'A'),
+        createCard('spades', 'A'),
+        createCard('hearts', 'A'),
+        createCard('diamonds', 'A'),
+        createCard('clubs', '9'),
+        createCard('spades', '9'),
+        createCard('hearts', '9'),
+        createCard('diamonds', '9'),
+      ],
+      2: [
+        createCard('clubs', '10'),
+        createCard('spades', '10'),
+        createCard('hearts', '10'),
+        createCard('diamonds', '10'),
+        createCard('clubs', 'K'),
+        createCard('spades', 'K'),
+        createCard('hearts', '8'),
+        createCard('diamonds', '8'),
+      ],
+      3: [
+        createCard('clubs', 'Q'),
+        createCard('spades', 'Q'),
+        createCard('hearts', 'Q'),
+        createCard('clubs', 'J'),
+        createCard('spades', 'J'),
+        createCard('hearts', 'J'),
+        createCard('diamonds', 'J'),
+        createCard('diamonds', 'Q'),
+      ],
+    };
+
+    expect(findLowPointsHand(lowHands, 13)).toEqual({ seat: 0, points: 8 });
+
+    const base = createNewMatch(
+      { redealUnder13Points: true, fourQueensRule: 'off', allowSingleTrumpSwap: false },
+      seededRng(77)
+    );
+
+    // Normal openTop deal triggers lowPointsRedeal
+    const openTopChecked = enterDealChecksOrPlay({
+      ...base,
+      hands: lowHands,
+      lastRevealStyle: 'openTop',
+      trumpSuit: 'hearts',
+    });
+    expect(openTopChecked.phase).toBe('dealCheck');
+    expect(openTopChecked.dealCheck?.kind).toBe('lowPointsRedeal');
+    expect(openTopChecked.dealCheck?.seat).toBe(0);
+    expect(openTopChecked.dealCheck?.handPoints).toBe(8);
+
+    // B3 (fourTableCards) MUST auto-skip low-points redeal
+    const b3Skipped = enterDealChecksOrPlay({
+      ...base,
+      hands: lowHands,
+      lastRevealStyle: 'fourTableCards',
+      trumpSuit: 'hearts',
+    });
+    expect(b3Skipped.phase).toBe('playing');
+    expect(b3Skipped.dealCheck).toBeNull();
+  });
+
+  it('handles 4 Queens: autoReshuffle triggers redeal; orderGame prompts human and losing 1 trick loses 4 pts immediately', () => {
+    const fourQueensHands = {
+      0: [
+        createCard('clubs', 'Q'),
+        createCard('spades', 'Q'),
+        createCard('hearts', 'Q'),
+        createCard('diamonds', 'Q'),
+        createCard('clubs', 'A'),
+        createCard('spades', 'A'),
+        createCard('hearts', '8'),
+        createCard('diamonds', '8'),
+      ],
+      1: [
+        createCard('clubs', '7'),
+        createCard('hearts', 'A'),
+        createCard('hearts', '10'),
+        createCard('hearts', 'K'),
+        createCard('hearts', '9'),
+        createCard('hearts', '7'),
+        createCard('clubs', 'J'),
+        createCard('spades', 'J'),
+      ],
+      2: [
+        createCard('diamonds', 'A'),
+        createCard('diamonds', '10'),
+        createCard('diamonds', 'K'),
+        createCard('diamonds', '9'),
+        createCard('diamonds', '7'),
+        createCard('clubs', '10'),
+        createCard('spades', '10'),
+        createCard('hearts', 'J'),
+      ],
+      3: [
+        createCard('clubs', 'K'),
+        createCard('clubs', '9'),
+        createCard('clubs', '8'),
+        createCard('spades', 'K'),
+        createCard('spades', '9'),
+        createCard('spades', '8'),
+        createCard('spades', '7'),
+        createCard('diamonds', 'J'),
+      ],
+    };
+
+    expect(findFourQueensHolder(fourQueensHands)).toBe(0);
+
+    // 1) autoReshuffle mode
+    const autoBase = createNewMatch(
+      { redealUnder13Points: false, fourQueensRule: 'autoReshuffle', allowSingleTrumpSwap: false },
+      seededRng(50)
+    );
+    const autoState = enterDealChecksOrPlay({
+      ...autoBase,
+      hands: fourQueensHands,
+      trumpSuit: 'hearts',
+    });
+    expect(autoState.phase).toBe('dealCheck');
+    expect(autoState.dealCheck?.kind).toBe('fourQueensAutoRedeal');
+
+    // 2) orderGame mode -> human prompt -> accept order -> lose 1 trick -> immediate -4 pts
+    const orderBase = createNewMatch(
+      {
+        redealUnder13Points: false,
+        fourQueensRule: 'orderGame',
+        allowSingleTrumpSwap: false,
+        scoringMode: 'penalty',
+        catchQueenOfClubsRule: false,
+      },
+      seededRng(51)
+    );
+    let state = enterDealChecksOrPlay({
+      ...orderBase,
+      hands: fourQueensHands,
+      trumpSuit: 'hearts',
+      trumpChooserSeat: 0,
+      currentTurn: 0,
+      trickLeader: 0,
+    });
+    expect(state.phase).toBe('dealCheck');
+    expect(state.dealCheck?.kind).toBe('fourQueensHumanPrompt');
+
+    // Accept Order Game
+    state = acceptFourQueensOrder(state);
+    expect(state.phase).toBe('playing');
+    expect(state.orderedFourQueensTeam).toBe('A');
+
+    // Play a trick where seat 1 (Team B) wins with ♣7 over seat 0's ♥8
+    state = playCard(state, 0, '8_hearts');
+    state = playCard(state, 1, '7_clubs');
+    state = playCard(state, 2, 'J_hearts');
+    state = playCard(state, 3, 'J_diamonds');
+    expect(state.phase).toBe('trickComplete');
+
+    const ended = collectCompletedTrick(state);
+    expect(ended.phase).toBe('roundOver');
+    expect(ended.lastRoundSummary?.reason).toBe('fourQueensFailed');
+    expect(ended.teamAScore).toBe(4); // Team A ordered 4 Queens & failed -> +4 penalty pts
+    expect(ended.teamBScore).toBe(0);
+
+    // Verify redealCurrentRound resets cleanly on reshuffle choice
+    const reshuffled = redealCurrentRound(
+      enterDealChecksOrPlay({
+        ...orderBase,
+        hands: fourQueensHands,
+        trumpSuit: 'hearts',
+      }),
+      seededRng(52)
+    );
+    expect(['chooseFirstTrump', 'dealCheck']).toContain(reshuffled.phase);
+  });
+
+  it('shutoutRule clearOpponentScore resets opponent win score or round winner penalty score to 0 on 120:0', () => {
+    const winClear = evaluateRoundOutcome({
+      roundNumber: 4,
+      teamAPoints: 120,
+      teamBPoints: 0,
+      teamATricks: 8,
+      teamBTricks: 0,
+      teamAScore: 4,
+      teamBScore: 8,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+      shutoutRule: 'clearOpponentScore',
+    });
+    expect(winClear.summary.reason).toBe('clearScore');
+    expect(winClear.summary.clearedScoreTeam).toBe('B');
+    expect(winClear.nextTeamAScore).toBe(4);
+    expect(winClear.nextTeamBScore).toBe(0);
+
+    const penClear = evaluateRoundOutcome({
+      roundNumber: 4,
+      teamAPoints: 120,
+      teamBPoints: 0,
+      teamATricks: 8,
+      teamBTricks: 0,
+      teamAScore: 8,
+      teamBScore: 6,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'penalty',
+      shutoutRule: 'clearOpponentScore',
+    });
+    expect(penClear.summary.reason).toBe('clearScore');
+    expect(penClear.summary.clearedScoreTeam).toBe('A');
+    expect(penClear.nextTeamAScore).toBe(0);
+    expect(penClear.nextTeamBScore).toBe(6);
+  });
+
+  it('supports configurable 60:60 Eggs (titleOnly vs carryPlus2)', () => {
+    const titleOnly = evaluateRoundOutcome({
+      roundNumber: 2,
+      teamAPoints: 60,
+      teamBPoints: 60,
+      teamATricks: 4,
+      teamBTricks: 4,
+      teamAScore: 2,
+      teamBScore: 4,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      hadEggsInCurrentGame: false,
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+      eggsRule: 'titleOnly',
+    });
+    expect(titleOnly.summary.reason).toBe('eggs');
+    expect(titleOnly.nextPendingEggsBonus).toBe(0);
+    expect(titleOnly.nextHadEggsInCurrentGame).toBe(true);
+
+    const carry = evaluateRoundOutcome({
+      roundNumber: 2,
+      teamAPoints: 60,
+      teamBPoints: 60,
+      teamATricks: 4,
+      teamBTricks: 4,
+      teamAScore: 2,
+      teamBScore: 4,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      hadEggsInCurrentGame: false,
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+      eggsRule: 'carryPlus2',
+    });
+    expect(carry.summary.reason).toBe('eggs');
+    expect(carry.nextPendingEggsBonus).toBe(2);
+    expect(carry.nextHadEggsInCurrentGame).toBe(true);
+  });
+
+  it('assigns Слепые (blind) on 12:0 / 14:0 and Одноглазые (oneEyed) on 12:2 / 14:2', () => {
+    // 12:0 -> blind
+    const blind12 = evaluateRoundOutcome({
+      roundNumber: 4,
+      teamAPoints: 70,
+      teamBPoints: 50,
+      teamATricks: 5,
+      teamBTricks: 3,
+      teamAScore: 10,
+      teamBScore: 0,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+    });
+    expect(blind12.summary.gameWinner).toBe('A');
+    expect(blind12.summary.gameEndTitle).toBe('blind');
+    expect(blind12.summary.wonWithTails).toBe(false);
+
+    // 14:0 -> blind + wonWithTails
+    const blind14 = evaluateRoundOutcome({
+      roundNumber: 4,
+      teamAPoints: 95,
+      teamBPoints: 25,
+      teamATricks: 6,
+      teamBTricks: 2,
+      teamAScore: 10,
+      teamBScore: 0,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'win',
+    });
+    expect(blind14.summary.gameWinner).toBe('A');
+    expect(blind14.summary.gameEndTitle).toBe('blind');
+    expect(blind14.summary.wonWithTails).toBe(true);
+
+    // 12:2 -> oneEyed
+    const oneEyed12 = evaluateRoundOutcome({
+      roundNumber: 4,
+      teamAPoints: 70,
+      teamBPoints: 50,
+      teamATricks: 5,
+      teamBTricks: 3,
+      teamAScore: 2,
+      teamBScore: 10,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'penalty',
+    });
+    expect(oneEyed12.summary.gameWinner).toBe('A');
+    expect(oneEyed12.summary.gameEndTitle).toBe('oneEyed');
+    expect(oneEyed12.summary.wonWithTails).toBe(false);
+
+    // 14:2 -> oneEyed + wonWithTails
+    const oneEyed14 = evaluateRoundOutcome({
+      roundNumber: 4,
+      teamAPoints: 95,
+      teamBPoints: 25,
+      teamATricks: 6,
+      teamBTricks: 2,
+      teamAScore: 2,
+      teamBScore: 10,
+      teamAGamesWon: 0,
+      teamBGamesWon: 0,
+      pendingEggsBonus: 0,
+      matchScoreLimit: 12,
+      scoringMode: 'penalty',
+    });
+    expect(oneEyed14.summary.gameWinner).toBe('A');
+    expect(oneEyed14.summary.gameEndTitle).toBe('oneEyed');
+    expect(oneEyed14.summary.wonWithTails).toBe(true);
+  });
+
+  it('identifies the exact winning seat in 4 Table Cards (B3) trump reveal', () => {
+    const revealed = [
+      { seat: 1 as Seat, card: createCard('diamonds', '10') },
+      { seat: 2 as Seat, card: createCard('hearts', 'K') },
+      { seat: 3 as Seat, card: createCard('diamonds', 'A') },
+      { seat: 0 as Seat, card: createCard('clubs', 'Q') },
+    ];
+    const suit = decideTrumpFromFourCards(revealed, 'seven');
+    expect(suit).toBe('diamonds');
+    // Seat 3 has ♦A which beats Seat 1's ♦10
+    expect(getFourCardsWinningSeat(revealed, suit!, 'seven')).toBe(3);
+  });
+});
+
 

@@ -157,6 +157,16 @@ export const StatsModal: React.FC<StatsModalProps> = ({
                               🐐 14+
                             </Text>
                           )}
+                          {g.gameEndTitle === 'blind' && (
+                            <Text style={[styles.metaChip, styles.goldChip]}>
+                              🙈 {language === 'ru' ? 'Слепые' : 'Blind'}
+                            </Text>
+                          )}
+                          {g.gameEndTitle === 'oneEyed' && (
+                            <Text style={[styles.metaChip, styles.goldChip]}>
+                              👁 {language === 'ru' ? 'Одноглазые' : 'One-Eyed'}
+                            </Text>
+                          )}
                           {g.rottenEggs && (
                             <Text style={[styles.metaChip, styles.greenChip]}>
                               🥚 {language === 'ru' ? 'Тухлые яйца' : 'Rotten Eggs'}

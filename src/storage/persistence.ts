@@ -47,6 +47,8 @@ export async function loadSavedGame(): Promise<GameState | null> {
     }
     return {
       ...parsed,
+      dealCheck: parsed.dealCheck ?? null,
+      orderedFourQueensTeam: parsed.orderedFourQueensTeam ?? null,
       hadEggsInCurrentGame: parsed.hadEggsInCurrentGame ?? false,
       totalRoundsPlayed: parsed.totalRoundsPlayed ?? 0,
       teamAGamesWon: parsed.teamAGamesWon ?? 0,

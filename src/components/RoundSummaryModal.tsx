@@ -39,8 +39,10 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
     under30: t.reasonUnder30,
     shutout: t.reasonShutout,
     dryKozel: t.reasonDryKozel,
+    clearScore: t.reasonClearScore,
     eggs: t.reasonEggs,
     queenCaught: t.reasonQueenCaught(state.roundTopTrumpMode),
+    fourQueensFailed: t.reasonFourQueensFailed,
   };
 
   const title = isGameOver
@@ -63,11 +65,25 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
         ? teams.teamBName
         : null;
 
+  const clearedTeamName =
+    summary.clearedScoreTeam === 'A'
+      ? teams.teamAName
+      : summary.clearedScoreTeam === 'B'
+        ? teams.teamBName
+        : null;
+
   const gameWinnerName =
     summary.gameWinner === 'A'
       ? teams.teamAName
       : summary.gameWinner === 'B'
         ? teams.teamBName
+        : null;
+
+  const gameLoserName =
+    summary.gameWinner === 'A'
+      ? teams.teamBName
+      : summary.gameWinner === 'B'
+        ? teams.teamAName
         : null;
 
   const rottenLoserName =
@@ -170,11 +186,27 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
               </Text>
             )}
 
-            {/* Special Game-End Badges: «С хвостами» (14+) and «Тухлые яйца» (60:60) */}
+            {/* Special Game-End Titles: «С хвостами», «Слепые» (12:0/14:0), «Одноглазые» (12:2/14:2), «Тухлые яйца» */}
             {isGameOver && summary.wonWithTails && gameWinnerName && (
               <View style={styles.specialTailsPill}>
                 <Text style={styles.specialTailsText}>
                   🐐 {t.wonWithTailsBadge(gameWinnerName)}
+                </Text>
+              </View>
+            )}
+
+            {isGameOver && summary.gameEndTitle === 'blind' && gameLoserName && (
+              <View style={styles.specialTailsPill}>
+                <Text style={styles.specialTailsText}>
+                  🙈 {t.blindTitleBadge(gameLoserName)}
+                </Text>
+              </View>
+            )}
+
+            {isGameOver && summary.gameEndTitle === 'oneEyed' && gameLoserName && (
+              <View style={styles.specialTailsPill}>
+                <Text style={styles.specialTailsText}>
+                  👁 {t.oneEyedTitleBadge(gameLoserName)}
                 </Text>
               </View>
             )}
@@ -221,6 +253,21 @@ export const RoundSummaryModal: React.FC<RoundSummaryModalProps> = ({
               >
                 <Text style={styles.awardText}>
                   {t.dryKozelAwardText(dryWinnerName)}
+                </Text>
+              </View>
+            )}
+
+            {clearedTeamName && (
+              <View
+                style={[
+                  styles.awardBox,
+                  summary.roundWinnerTeam === 'A'
+                    ? styles.awardBoxGood
+                    : styles.awardBoxBad,
+                ]}
+              >
+                <Text style={styles.awardText}>
+                  {t.clearedScoreAwardText(clearedTeamName)}
                 </Text>
               </View>
             )}

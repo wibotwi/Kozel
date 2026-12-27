@@ -13,7 +13,9 @@ import {
   AiDifficulty,
   AiSeat,
   AiSpeed,
+  EggsRule,
   Even30Rule,
+  FourQueensRule,
   GameSettings,
   Language,
   ScoringMode,
@@ -68,6 +70,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const shutoutRules: { key: ShutoutRule; label: string }[] = [
     { key: 'sixPoints', label: t.settingShutoutSix },
     { key: 'dryKozel', label: t.settingShutoutDryKozel },
+    { key: 'clearOpponentScore', label: t.settingShutoutClearScore },
+  ];
+  const eggsRules: { key: EggsRule; label: string }[] = [
+    { key: 'titleOnly', label: t.settingEggsTitleOnly },
+    { key: 'carryPlus2', label: t.settingEggsCarryPlus2 },
+  ];
+  const fourQueensOptions: { key: FourQueensRule; label: string }[] = [
+    { key: 'off', label: t.settingFourQueensOff },
+    { key: 'autoReshuffle', label: t.settingFourQueensReshuffle },
+    { key: 'orderGame', label: t.settingFourQueensOrder },
   ];
   const topTrumps: { key: TopTrumpMode; label: string }[] = [
     { key: 'seven', label: t.settingTopTrumpSeven },
@@ -174,7 +186,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onPress={() => onUpdate({ shutoutRule: item.key })}
                     style={[styles.segmentBtn, active && styles.segmentBtnActive]}
                   >
-                    <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        styles.segmentTextSmall,
+                        active && styles.segmentTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
                       {item.label}
                     </Text>
                   </Pressable>
@@ -182,6 +201,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
             </View>
             <Text style={styles.helperText}>{t.settingShutoutDryKozelNote}</Text>
+
+            <Text style={styles.label}>{t.settingEggsRule}</Text>
+            <View style={styles.segmented}>
+              {eggsRules.map((item) => {
+                const active = settings.eggsRule === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => onUpdate({ eggsRule: item.key })}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        styles.segmentTextSmall,
+                        active && styles.segmentTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={styles.label}>{t.settingFourQueens}</Text>
+            <View style={styles.segmented}>
+              {fourQueensOptions.map((item) => {
+                const active = settings.fourQueensRule === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => onUpdate({ fourQueensRule: item.key })}
+                    style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        styles.segmentTextSmall,
+                        active && styles.segmentTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.helperText}>{t.settingFourQueensNote}</Text>
 
             <Text style={styles.label}>{t.settingTopTrump}</Text>
             <View style={styles.segmented}>
@@ -225,6 +295,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </Pressable>
                 );
               })}
+            </View>
+
+            <View style={styles.toggleRow}>
+              <View style={styles.toggleCopy}>
+                <Text style={styles.toggleTitle}>{t.settingRedealUnder13}</Text>
+                <Text style={styles.toggleDesc}>{t.settingRedealUnder13Desc}</Text>
+              </View>
+              <Switch
+                value={settings.redealUnder13Points}
+                onValueChange={(value) => onUpdate({ redealUnder13Points: value })}
+                trackColor={{ false: '#234237', true: PALETTE.gold }}
+                thumbColor={PALETTE.cardPaper}
+              />
             </View>
 
             <View style={styles.toggleRow}>

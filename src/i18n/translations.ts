@@ -50,11 +50,16 @@ export interface Translations {
   reasonUnder30: string;
   reasonShutout: string;
   reasonDryKozel: string;
+  reasonClearScore: string;
   reasonEggs: string;
   reasonQueenCaught: (topMode: TopTrumpMode) => string;
+  reasonFourQueensFailed: string;
   scoreAdded: (teamName: string, amount: number, mode: ScoringMode) => string;
   dryKozelAwardText: (winnerName: string) => string;
+  clearedScoreAwardText: (teamName: string) => string;
   wonWithTailsBadge: (winnerName: string) => string;
+  blindTitleBadge: (loserName: string) => string;
+  oneEyedTitleBadge: (loserName: string) => string;
   rottenEggsBadge: (loserName: string) => string;
   eggsCarriedText: (bonus: number) => string;
 
@@ -100,6 +105,16 @@ export interface Translations {
   aiChoseFirstTrumpTitle: (name: string) => string;
   aiChoseBlindTrumpTitle: (name: string) => string;
 
+  // Deal Checks (<= 13 pts redeal & All 4 Queens)
+  lowPointsRedealTitle: (name: string, pts: number) => string;
+  fourQueensAutoRedealTitle: (name: string) => string;
+  fourQueensHumanTitle: string;
+  fourQueensHumanDesc: string;
+  fourQueensOrderBtn: string;
+  fourQueensReshuffleBtn: string;
+  fourQueensAiOrderedTitle: (name: string) => string;
+  fourQueensActiveBadge: string;
+
   // Single-trump partner swap
   swapHumanOfferTitle: string;
   swapHumanOfferDesc: string;
@@ -133,7 +148,18 @@ export interface Translations {
   settingShutoutRule: string;
   settingShutoutSix: string;
   settingShutoutDryKozel: string;
+  settingShutoutClearScore: string;
   settingShutoutDryKozelNote: string;
+  settingEggsRule: string;
+  settingEggsTitleOnly: string;
+  settingEggsCarryPlus2: string;
+  settingRedealUnder13: string;
+  settingRedealUnder13Desc: string;
+  settingFourQueens: string;
+  settingFourQueensOff: string;
+  settingFourQueensReshuffle: string;
+  settingFourQueensOrder: string;
+  settingFourQueensNote: string;
   settingTopTrump: string;
   settingTopTrumpSeven: string;
   settingTopTrumpSix: string;
@@ -273,17 +299,25 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     reasonUnder30: 'Разгром — соперник не вышел из 30 (×2)',
     reasonShutout: 'Всухую — 0 очков у проигравших (+6)!',
     reasonDryKozel: 'Сухой козёл — 0 очков у проигравших!',
+    reasonClearScore: 'Всухую (120:0) — обнуление счёта!',
     reasonEggs: 'Ничья 60 : 60 — «Яйца»!',
     reasonQueenCaught: (mode) =>
       `${mode === 'six' ? '♣6 Шаха' : '♣7 Кочерга'} поймала ♣Д соперника!`,
+    reasonFourQueensFailed: 'Заказ 4 Дам не выполнен (−4 очка)!',
     scoreAdded: (teamName, amount, mode) =>
       mode === 'win'
         ? `${teamName}: +${amount} очк. победы`
         : `${teamName}: +${amount} штр.`,
     dryKozelAwardText: (winnerName) =>
       `🏆 Сухой козёл! ${winnerName}: +1 победа в серии (в текущую игру +0 очков)`,
+    clearedScoreAwardText: (teamName) =>
+      `🧹 Счёт команды «${teamName}» обнулён до 0!`,
     wonWithTailsBadge: (winnerName) =>
       `Победа с хвостами! (${winnerName}, 14+ очк.)`,
+    blindTitleBadge: (loserName) =>
+      `Слепые! (${loserName} — 0 очков)`,
+    oneEyedTitleBadge: (loserName) =>
+      `Одноглазые! (${loserName} — 2 очка)`,
     rottenEggsBadge: (loserName) =>
       `Тухлые яйца команде «${loserName}»!`,
     eggsCarriedText: (bonus) =>
@@ -344,6 +378,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     aiChoseFirstTrumpTitle: (name) => `${name} держит ♣Валет и выбрал козырь`,
     aiChoseBlindTrumpTitle: (name) => `${name} посмотрел 3 карты и выбрал козырь`,
 
+    lowPointsRedealTitle: (name, pts) =>
+      `${name}: на руках ${pts} очк. (≤13) — пересдача!`,
+    fourQueensAutoRedealTitle: (name) =>
+      `У игрока ${name} все 4 Дамы — пересдача!`,
+    fourQueensHumanTitle: 'У вас все 4 Дамы!',
+    fourQueensHumanDesc:
+      'Заказать игру (нужно взять все 8 взяток, иначе −4 очка) или пересдать?',
+    fourQueensOrderBtn: 'Заказать игру',
+    fourQueensReshuffleBtn: 'Пересдать',
+    fourQueensAiOrderedTitle: (name) =>
+      `${name} держит 4 Дамы и заказывает игру (нужны все взятки)!`,
+    fourQueensActiveBadge: '👑 4 Дамы: все взятки',
+
     swapHumanOfferTitle: 'У вас 1 козырь — отдать напарнику?',
     swapHumanOfferDesc:
       'Вы можете отдать свой единственный козырь напарнику, а он вернёт вам 1 некозырную карту.',
@@ -394,11 +441,24 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingScoringMode: 'Счёт игры (до 12)',
     settingScoringPenalty: 'Штрафные очки',
     settingScoringWin: 'Очки победы',
-    settingShutoutRule: 'Если у пары 0 очков',
+    settingShutoutRule: 'Если у пары 0 очков (120:0)',
     settingShutoutSix: '6 очков',
     settingShutoutDryKozel: 'Сухой козёл',
+    settingShutoutClearScore: 'Сброс счёта',
     settingShutoutDryKozelNote:
-      'Сухой козёл: +1 победа в серии, текущая игра продолжается (+0 очков).',
+      'Сухой козёл: +1 победа в серии (+0 очк.). Сброс счёта: обнуляет очки соперника (или ваши штрафы).',
+    settingEggsRule: 'При ничьей 60 : 60 («Яйца»)',
+    settingEggsTitleOnly: 'Только титул',
+    settingEggsCarryPlus2: '+2 к след. кону',
+    settingRedealUnder13: 'Пересдача при ≤ 13 очках',
+    settingRedealUnder13Desc:
+      'Пересдавать, если у любого игрока на руках ≤ 13 очков (пропускается при «4 картах на стол»)',
+    settingFourQueens: 'Все 4 Дамы в одной руке',
+    settingFourQueensOff: 'Выкл',
+    settingFourQueensReshuffle: 'Пересдача',
+    settingFourQueensOrder: 'Заказ игры',
+    settingFourQueensNote:
+      'Заказ игры: выбор — пересдать или сыграть (нужно взять все 8 взяток, иначе −4 очка).',
     settingTopTrump: 'Старший козырь',
     settingTopTrumpSeven: '♣7 Кочерга',
     settingTopTrumpSix: '♣6 Шаха',
@@ -459,12 +519,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         : '30–59 очков у проигравших (ровно 30 спасает): 2 очк.; 1–29 очков: 4 очк.',
       shutoutRule === 'dryKozel'
         ? '0 очков у проигравших — «Сухой козёл»: +1 победа в серии сразу, текущая игра продолжается (+0 очков).'
+        : shutoutRule === 'clearOpponentScore'
+        ? '0 очков у проигравших (120:0): обнуление счёта соперника (или ваших штрафных очков) до 0.'
         : '0 очков у проигравших («всухую»): 6 очков.',
-      '60 : 60 («Яйца»): 0 сейчас, +2 переносится на следующий кон.',
+      '60 : 60 («Яйца»): титул «Тухлые яйца» проигравшим в конце игры (+2 к следующему кону, если включено в настройках).',
       `${mode === 'six' ? '♣6 (Шаха)' : '♣7 (Кочерга)'} поймала ♣Д соперника: сразу 4 очк.`,
       scoringMode === 'win'
-        ? 'Пара, первой набравшая 12 очков победы, выигрывает игру (+1 победа).'
-        : 'Пара, набравшая 12 штрафных очков, становится «Козлом» (+1 победа соперникам).',
+        ? 'Пара, первой набравшая 12 очков победы, выигрывает игру (+1 победа). 12:0 / 14:0 — «Слепые», 12:2 / 14:2 — «Одноглазые», 14+ — «с хвостами».'
+        : 'Пара, набравшая 12 штрафных очков, становится «Козлом» (+1 победа соперникам). 12:0 / 14:0 — «Слепые», 12:2 / 14:2 — «Одноглазые», 14+ — «с хвостами».',
     ],
 
     menuSubtitle: 'Классическая карточная игра 2×2',
@@ -575,17 +637,25 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     reasonUnder30: 'Under 30 threshold (×2)',
     reasonShutout: 'Shutout — 0 points (+6 pts)!',
     reasonDryKozel: 'Dry Kozel (Сухой козёл) — 0 points!',
+    reasonClearScore: 'Shutout (120:0) — Score Cleared!',
     reasonEggs: '60 : 60 Tie — Eggs!',
     reasonQueenCaught: (mode) =>
       `${mode === 'six' ? '♣6 Shakha' : '♣7 Kocherga'} caught opposing ♣Q!`,
+    reasonFourQueensFailed: '4-Queens Order failed (−4 pts)!',
     scoreAdded: (teamName, amount, mode) =>
       mode === 'win'
         ? `${teamName}: +${amount} win pts`
         : `${teamName}: +${amount} pen.`,
     dryKozelAwardText: (winnerName) =>
       `🏆 Dry Kozel! ${winnerName}: +1 Game Win (0 pts added to current game)`,
+    clearedScoreAwardText: (teamName) =>
+      `🧹 ${teamName}'s score was cleared to 0!`,
     wonWithTailsBadge: (winnerName) =>
       `Win with Tails! (${winnerName}, 14+ pts)`,
+    blindTitleBadge: (loserName) =>
+      `Blind! (${loserName} — 0 pts)`,
+    oneEyedTitleBadge: (loserName) =>
+      `One-Eyed! (${loserName} — 2 pts)`,
     rottenEggsBadge: (loserName) =>
       `Rotten Eggs for ${loserName}!`,
     eggsCarriedText: (bonus) => `+${bonus} Eggs bonus carries over to next round`,
@@ -645,6 +715,19 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     aiChoseFirstTrumpTitle: (name) => `${name} holds ♣Jack and chose trump`,
     aiChoseBlindTrumpTitle: (name) => `${name} checked 3 blind cards and chose trump`,
 
+    lowPointsRedealTitle: (name, pts) =>
+      `${name} has ${pts} pts (≤13) — Redeal!`,
+    fourQueensAutoRedealTitle: (name) =>
+      `${name} holds all 4 Queens — Reshuffle!`,
+    fourQueensHumanTitle: 'You hold all 4 Queens!',
+    fourQueensHumanDesc:
+      'Order the game (must take all 8 tricks, or lose 4 pts) or reshuffle?',
+    fourQueensOrderBtn: 'Order Game',
+    fourQueensReshuffleBtn: 'Reshuffle',
+    fourQueensAiOrderedTitle: (name) =>
+      `${name} holds 4 Queens & orders the game (must take all tricks)!`,
+    fourQueensActiveBadge: '👑 4 Queens: All tricks',
+
     swapHumanOfferTitle: 'You have 1 trump — give to Partner?',
     swapHumanOfferDesc:
       'You can pass your only high/trump card to your partner and receive 1 non-trump card back.',
@@ -695,11 +778,24 @@ export const TRANSLATIONS: Record<Language, Translations> = {
     settingScoringMode: 'Scoring Mode (to 12)',
     settingScoringPenalty: 'Penalty Points',
     settingScoringWin: 'Win Points',
-    settingShutoutRule: 'When Loser Has 0 Points',
+    settingShutoutRule: 'When Loser Has 0 Points (120:0)',
     settingShutoutSix: '6 Points',
     settingShutoutDryKozel: 'Dry Kozel',
+    settingShutoutClearScore: 'Clear Score',
     settingShutoutDryKozelNote:
-      'Dry Kozel (Сухой козёл): +1 Game Win immediately; current game continues (+0 pts).',
+      'Dry Kozel: +1 Game Win (+0 pts). Clear Score: resets opponent win pts (or your penalty pts) to 0.',
+    settingEggsRule: '60 : 60 Tie ("Eggs")',
+    settingEggsTitleOnly: 'Title Only',
+    settingEggsCarryPlus2: '+2 Next Round',
+    settingRedealUnder13: 'Redeal if ≤ 13 Points',
+    settingRedealUnder13Desc:
+      'Redeal if any 8-card hand has ≤ 13 points (auto-skipped in 4 Table Cards)',
+    settingFourQueens: 'All 4 Queens in One Hand',
+    settingFourQueensOff: 'Off',
+    settingFourQueensReshuffle: 'Reshuffle',
+    settingFourQueensOrder: 'Order Game',
+    settingFourQueensNote:
+      'Order Game: choose to reshuffle or play (must win all 8 tricks, or lose 4 pts).',
     settingTopTrump: 'Highest Trump',
     settingTopTrumpSeven: '♣7 Kocherga',
     settingTopTrumpSix: '♣6 Shakha',
@@ -757,12 +853,14 @@ export const TRANSLATIONS: Record<Language, Translations> = {
         : 'Loser scores 30–59 pts (exact 30 is safe): 2 pts; 1–29 pts: 4 pts.',
       shutoutRule === 'dryKozel'
         ? '0 points (Dry Kozel / Сухой козёл): +1 Game Win immediately; current game continues with 0 pts added.'
+        : shutoutRule === 'clearOpponentScore'
+        ? '0 points (120:0): resets opponent score (or your penalty score) back to 0.'
         : '0 points (Shutout): 6 points.',
-      '60 : 60 tie (Eggs): 0 now, +2 carries over to the next round.',
+      '60 : 60 tie (Eggs): awards Rotten Eggs title to the loser at game end (+2 to next round if enabled in Settings).',
       `${mode === 'six' ? '♣6 (Shakha)' : '♣7 (Kocherga)'} catches opposing ♣Q: immediate 4 pts.`,
       scoringMode === 'win'
-        ? 'First team to reach 12 win points wins the game (+1 game win).'
-        : 'First team to reach 12 penalty points becomes the Kozel (+1 game win to opponents).',
+        ? 'First team to reach 12 win points wins (+1 game win). 12:0 / 14:0 = Blind, 12:2 / 14:2 = One-Eyed, 14+ = Win with Tails.'
+        : 'First team to reach 12 penalty points loses (+1 game win to opponents). 12:0 / 14:0 = Blind, 12:2 / 14:2 = One-Eyed, 14+ = Win with Tails.',
     ],
 
     menuSubtitle: 'Classic 2v2 Russian Card Game',

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  GameEndTitle,
   ScoringMode,
   TeamColor,
   TopTrumpMode,
@@ -17,6 +18,7 @@ export interface FinishedGameRecord {
   scoringMode: ScoringMode;
   roundsPlayed: number;
   wonWithTails: boolean;
+  gameEndTitle?: GameEndTitle;
   rottenEggs: boolean;
   dryKozel: boolean;
   topTrumpMode: TopTrumpMode;

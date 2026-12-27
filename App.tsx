@@ -129,6 +129,7 @@ export default function App() {
       scoringMode: summary.scoringMode,
       roundsPlayed: savedGame.roundNumber,
       wonWithTails: summary.wonWithTails,
+      gameEndTitle: summary.gameEndTitle,
       rottenEggs: summary.rottenEggsTeam !== null,
       dryKozel: summary.dryKozelWinner !== null,
       topTrumpMode: savedGame.roundTopTrumpMode,

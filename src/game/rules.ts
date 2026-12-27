@@ -2,7 +2,10 @@ import {
   Card,
   CompletedTrick,
   EffectiveSuit,
+  EggsRule,
   Even30Rule,
+  FourQueensRule,
+  GameEndTitle,
   GameSettings,
   Rank,
   RevealedTableCard,
@@ -26,7 +29,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   topTrumpMode: 'seven',
   scoringMode: 'penalty',
   shutoutRule: 'sixPoints',
+  eggsRule: 'carryPlus2',
   even30Rule: 'penalty4',
+  redealUnder13Points: true,
+  fourQueensRule: 'orderGame',
   allowBlindThree: true,
   allowFourTableCards: true,
   catchQueenOfClubsRule: true,
@@ -459,6 +465,70 @@ export function findJackOfClubsHolder(hands: Record<Seat, Card[]>): Seat {
   return 0;
 }
 
+export function getHandPoints(hand: Card[]): number {
+  return hand.reduce((sum, c) => sum + getCardPoints(c), 0);
+}
+
+/**
+ * Checks if any player's full 8-card hand has <= threshold points (default 13).
+ * Used for the low-points redeal rule (auto-skipped in 4 Table Cards / B3).
+ */
+export function findLowPointsHand(
+  hands: Record<Seat, Card[]>,
+  threshold = 13
+): { seat: Seat; points: number } | null {
+  for (const seat of [0, 1, 2, 3] as Seat[]) {
+    const hand = hands[seat];
+    if (hand.length < 8) continue;
+    const pts = getHandPoints(hand);
+    if (pts <= threshold) {
+      return { seat, points: pts };
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns the seat holding all 4 Queens (♣Q, ♠Q, ♥Q, ♦Q), or null.
+ */
+export function findFourQueensHolder(hands: Record<Seat, Card[]>): Seat | null {
+  for (const seat of [0, 1, 2, 3] as Seat[]) {
+    const queensCount = hands[seat].filter((c) => c.rank === 'Q').length;
+    if (queensCount === 4) {
+      return seat;
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns the exact seat whose revealed card won the 4-table-cards (B3) trump decision
+ * so the UI can clearly highlight that single winning card.
+ */
+export function getFourCardsWinningSeat(
+  revealed: RevealedTableCard[],
+  decidedTrump: Suit,
+  topTrumpMode: TopTrumpMode = 'seven'
+): Seat | null {
+  const matching = revealed.filter(
+    (entry) =>
+      !isPermanentFaceCard(entry.card, topTrumpMode) &&
+      entry.card.suit === decidedTrump
+  );
+  if (matching.length === 0) return null;
+
+  let best = matching[0];
+  let bestStrength = PLAIN_RANK_STRENGTH[best.card.rank];
+  for (let i = 1; i < matching.length; i++) {
+    const strength = PLAIN_RANK_STRENGTH[matching[i].card.rank];
+    if (strength > bestStrength) {
+      best = matching[i];
+      bestStrength = strength;
+    }
+  }
+  return best.seat;
+}
+
 export function decideTrumpFromFourCards(
   revealed: RevealedTableCard[],
   topTrumpMode: TopTrumpMode = 'seven'
@@ -512,14 +582,12 @@ export function decideTrumpFromFourCards(
 }
 
 /**
- * Evaluates a completed round under either:
- * - `scoringMode: 'penalty'`: losing team receives 2/4/6 penalty points; reaching 12 loses the game (+1 game win to opponent)
- * - `scoringMode: 'win'`: winning team receives 2/4/6 win points; reaching 12 wins the game (+1 game win to them)
- *
- * And under either `shutoutRule`:
- * - `sixPoints`: 0 card points awards 6 points (+ carried Eggs)
- * - `dryKozel` («Сухой козёл»): 0 card points immediately awards +1 Game Win to the round winner,
- *   while adding 0 points to the current game so the current game continues!
+ * Evaluates a completed round under:
+ * - `scoringMode`: `'penalty'` (12 = lose) or `'win'` (12 = win)
+ * - `shutoutRule`: `'sixPoints'` (+6), `'dryKozel'` (+1 game win, +0 pts), or `'clearOpponentScore'` (reset score to 0)
+ * - `eggsRule`: `'carryPlus2'` (+2 bonus next round + Rotten Eggs title) or `'titleOnly'` (Rotten Eggs title only)
+ * - `fourQueensFailedTeam`: ordered 4-Queens team failed to take all 8 tricks → loses 4 pts
+ * - End-of-game titles: `wonWithTails` (14+), `gameEndTitle`: `'blind'` (12:0 / 14:0 «Слепые») or `'oneEyed'` (12:2 / 14:2 «Одноглазые»)
  */
 export function evaluateRoundOutcome(params: {
   roundNumber: number;
@@ -536,8 +604,10 @@ export function evaluateRoundOutcome(params: {
   matchScoreLimit: number;
   scoringMode?: ScoringMode;
   shutoutRule?: ShutoutRule;
+  eggsRule?: EggsRule;
   even30Rule?: Even30Rule;
   caughtQueenTeam?: Team | null;
+  fourQueensFailedTeam?: Team | null;
 }): {
   summary: RoundSummary;
   nextTeamAScore: number;
@@ -562,8 +632,10 @@ export function evaluateRoundOutcome(params: {
     matchScoreLimit,
     scoringMode = 'penalty',
     shutoutRule = 'sixPoints',
+    eggsRule = 'carryPlus2',
     even30Rule = 'penalty4',
     caughtQueenTeam = null,
+    fourQueensFailedTeam = null,
   } = params;
 
   let reason: RoundEndReason;
@@ -574,9 +646,18 @@ export function evaluateRoundOutcome(params: {
   let eggsApplied = 0;
   let nextPendingEggsBonus = pendingEggsBonus;
   let dryKozelWinner: Team | null = null;
+  let clearedScoreTeam: Team | null = null;
   let nextHadEggsInCurrentGame = hadEggsInCurrentGame;
 
-  if (caughtQueenTeam) {
+  if (fourQueensFailedTeam) {
+    reason = 'fourQueensFailed';
+    loserTeam = fourQueensFailedTeam;
+    roundWinnerTeam = fourQueensFailedTeam === 'A' ? 'B' : 'A';
+    scoredTeam = scoringMode === 'penalty' ? loserTeam : roundWinnerTeam;
+    basePoints = 4;
+    eggsApplied = pendingEggsBonus;
+    nextPendingEggsBonus = 0;
+  } else if (caughtQueenTeam) {
     reason = 'queenCaught';
     loserTeam = caughtQueenTeam;
     roundWinnerTeam = caughtQueenTeam === 'A' ? 'B' : 'A';
@@ -591,7 +672,8 @@ export function evaluateRoundOutcome(params: {
     scoredTeam = null;
     basePoints = 0;
     eggsApplied = 0;
-    nextPendingEggsBonus = pendingEggsBonus + 2;
+    nextPendingEggsBonus =
+      eggsRule === 'carryPlus2' ? pendingEggsBonus + 2 : pendingEggsBonus;
     nextHadEggsInCurrentGame = true;
   } else {
     loserTeam = teamAPoints < teamBPoints ? 'A' : 'B';
@@ -610,6 +692,15 @@ export function evaluateRoundOutcome(params: {
       basePoints = 0;
       eggsApplied = 0;
       nextPendingEggsBonus = pendingEggsBonus;
+    } else if (isNoPoints && shutoutRule === 'clearOpponentScore') {
+      reason = 'clearScore';
+      // In win mode, reset the opponent's (loser's) win points to 0;
+      // in penalty mode, reset the round winner's accumulated penalty points to 0.
+      clearedScoreTeam = scoringMode === 'win' ? loserTeam : roundWinnerTeam;
+      scoredTeam = null;
+      basePoints = 0;
+      eggsApplied = 0;
+      nextPendingEggsBonus = 0;
     } else if (isNoPoints) {
       reason = 'shutout';
       scoredTeam = scoringMode === 'penalty' ? loserTeam : roundWinnerTeam;
@@ -632,33 +723,53 @@ export function evaluateRoundOutcome(params: {
   }
 
   const scoreAwarded = basePoints + eggsApplied;
-  const nextTeamAScore =
+  let nextTeamAScore =
     scoredTeam === 'A' ? teamAScore + scoreAwarded : teamAScore;
-  const nextTeamBScore =
+  let nextTeamBScore =
     scoredTeam === 'B' ? teamBScore + scoreAwarded : teamBScore;
+
+  if (clearedScoreTeam === 'A') {
+    nextTeamAScore = 0;
+  } else if (clearedScoreTeam === 'B') {
+    nextTeamBScore = 0;
+  }
 
   let gameWinner: Team | null = null;
   let decisiveScore = 0;
+  let otherScore = 0;
   if (scoringMode === 'penalty') {
     if (nextTeamAScore >= matchScoreLimit) {
       gameWinner = 'B';
       decisiveScore = nextTeamAScore;
+      otherScore = nextTeamBScore;
     } else if (nextTeamBScore >= matchScoreLimit) {
       gameWinner = 'A';
       decisiveScore = nextTeamBScore;
+      otherScore = nextTeamAScore;
     }
   } else {
     if (nextTeamAScore >= matchScoreLimit) {
       gameWinner = 'A';
       decisiveScore = nextTeamAScore;
+      otherScore = nextTeamBScore;
     } else if (nextTeamBScore >= matchScoreLimit) {
       gameWinner = 'B';
       decisiveScore = nextTeamBScore;
+      otherScore = nextTeamAScore;
     }
   }
 
   // Win with tails («с хвостами»): decisive finishing score reaches 14+ points
   const wonWithTails = gameWinner !== null && decisiveScore >= matchScoreLimit + 2;
+  // Special shutout titles: 12:0 / 14:0 → «Слепые» (blind), 12:2 / 14:2 → «Одноглазые» (oneEyed)
+  const gameEndTitle: GameEndTitle =
+    gameWinner !== null
+      ? otherScore === 0
+        ? 'blind'
+        : otherScore === 2
+          ? 'oneEyed'
+          : null
+      : null;
   // Rotten eggs («тухлые яйца»): losing team receives rotten eggs if any 60:60 occurred during this game
   const rottenEggsTeam: Team | null =
     gameWinner !== null && nextHadEggsInCurrentGame
@@ -688,10 +799,12 @@ export function evaluateRoundOutcome(params: {
       scoredTeam,
       scoreAwarded,
       dryKozelWinner,
+      clearedScoreTeam,
       eggsApplied,
       eggsCarriedNext: nextPendingEggsBonus,
       gameWinner,
       wonWithTails,
+      gameEndTitle,
       rottenEggsTeam,
     },
     nextTeamAScore,

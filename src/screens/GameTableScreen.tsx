@@ -19,23 +19,28 @@ import {
   chooseAiTrumpRevealStyle,
 } from '../game/ai';
 import {
+  acceptFourQueensOrder,
   acceptHumanGiveTrumpToPartner,
   advanceTrumpReveal,
   beginPickReturnCard,
   collectCompletedTrick,
   completeHumanReturnCardSwap,
+  confirmDealCheck,
   continueAfterSwapResult,
   declineTrumpSwap,
   finalizeTrumpReveal,
   pickBlindThreeTrump,
   playCard,
+  redealCurrentRound,
   selectFirstTrump,
   startNextRound,
   startTrumpReveal,
 } from '../game/engine';
 import {
+  createCard,
   getAllowedRevealStyles,
   getAiDifficultyForSeat,
+  getFourCardsWinningSeat,
   getLegalMoves,
   getLegalSwapReturnCards,
   isSeatTrumpOwner,
@@ -414,6 +419,21 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     });
   }, [activeAiTrumpAnnouncement, onUpdateState]);
 
+  const handleConfirmDealCheck = useCallback(() => {
+    triggerLightHaptic();
+    onUpdateState((prev) => confirmDealCheck(prev));
+  }, [onUpdateState]);
+
+  const handleOrderFourQueens = useCallback(() => {
+    triggerLightHaptic();
+    onUpdateState((prev) => acceptFourQueensOrder(prev));
+  }, [onUpdateState]);
+
+  const handleRedealFourQueens = useCallback(() => {
+    triggerLightHaptic();
+    onUpdateState((prev) => redealCurrentRound(prev));
+  }, [onUpdateState]);
+
   const handleSweepNow = useCallback(() => {
     triggerLightHaptic();
     onUpdateState((prev) =>
@@ -421,7 +441,7 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     );
   }, [onUpdateState]);
 
-  // Unified tap-anywhere handler for EVERY paused announcement/reveal/swap/catch state
+  // Unified tap-anywhere handler for EVERY paused announcement/reveal/swap/dealCheck/catch state
   const tapAnywhereAction = useMemo<(() => void) | null>(() => {
     if (activeAiTrumpAnnouncement) {
       return handleConfirmAiTrump;
@@ -432,6 +452,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       (state.trumpReveal.decidedTrump !== null || state.trumpReveal.needsRedeal)
     ) {
       return handleTapRevealContinue;
+    }
+    if (
+      state.phase === 'dealCheck' &&
+      state.dealCheck &&
+      state.dealCheck.kind !== 'fourQueensHumanPrompt'
+    ) {
+      return handleConfirmDealCheck;
     }
     if (state.phase === 'trumpSwap' && state.trumpSwap?.step === 'swapResult') {
       return handleContinueSwap;
@@ -445,9 +472,11 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
     handleConfirmAiTrump,
     state.phase,
     state.trumpReveal,
+    state.dealCheck,
     state.trumpSwap,
     isQueenCatchHold,
     handleTapRevealContinue,
+    handleConfirmDealCheck,
     handleContinueSwap,
     handleSweepNow,
   ]);
@@ -486,6 +515,26 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
       t.suitNames[activeAiTrumpAnnouncement.suit]
     );
     statusHighlight = true;
+  } else if (state.phase === 'dealCheck' && state.dealCheck) {
+    const dc = state.dealCheck;
+    if (dc.kind === 'lowPointsRedeal') {
+      statusBanner = t.lowPointsRedealTitle(
+        t.seatNames[dc.seat],
+        dc.handPoints ?? 0
+      );
+      statusHighlight = true;
+    } else if (dc.kind === 'fourQueensAutoRedeal') {
+      statusBanner = t.fourQueensAutoRedealTitle(t.seatNames[dc.seat]);
+      statusHighlight = true;
+    } else if (dc.kind === 'fourQueensHumanPrompt') {
+      statusBanner = t.fourQueensHumanTitle;
+      statusHighlight = true;
+    } else if (dc.kind === 'fourQueensAiDecision') {
+      statusBanner = dc.aiOrdered
+        ? t.fourQueensAiOrderedTitle(t.seatNames[dc.seat])
+        : t.fourQueensAutoRedealTitle(t.seatNames[dc.seat]);
+      statusHighlight = true;
+    }
   } else if (state.phase === 'chooseFirstTrump') {
     statusBanner =
       state.trumpChooserSeat === 0
@@ -846,33 +895,73 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
         );
       }
 
-      // Style 3: 4 sequential table cards in their directional seat slots
+      // Style 3: 4 sequential table cards with 1..4 deal order badges and single winning card highlight
       if (rev.style === 'fourTableCards') {
-        const revBySeat: Partial<Record<Seat, (typeof rev.revealedCards)[number]>> = {};
-        for (const entry of rev.revealedCards) {
-          revBySeat[entry.seat] = entry;
-        }
+        const revBySeat: Partial<
+          Record<Seat, { entry: (typeof rev.revealedCards)[number]; order: number }>
+        > = {};
+        rev.revealedCards.forEach((entry, idx) => {
+          revBySeat[entry.seat] = { entry, order: idx + 1 };
+        });
+
+        const winningSeat =
+          rev.decidedTrump !== null
+            ? getFourCardsWinningSeat(
+                rev.revealedCards,
+                rev.decidedTrump,
+                state.roundTopTrumpMode
+              )
+            : null;
+
         const renderRevSlot = (seat: Seat, offset: object) => {
-          const entry = revBySeat[seat];
-          if (!entry) return null;
-          const matchesTrump =
-            rev.decidedTrump !== null &&
-            entry.card.suit === rev.decidedTrump &&
-            entry.card.rank !== 'J' &&
-            entry.card.rank !== 'Q';
+          const item = revBySeat[seat];
+          if (!item) return null;
+          const { entry, order } = item;
+          const isWinner = winningSeat !== null && seat === winningSeat;
+          const isLoser = winningSeat !== null && seat !== winningSeat;
+
           return (
-            <View style={[styles.trickCardWrap, offset]}>
-              <PlayingCard
-                card={entry.card}
-                trumpSuit={rev.decidedTrump ?? 'clubs'}
-                topTrumpMode={state.roundTopTrumpMode}
-                language={state.settings.language}
-                faceStyle={faceStyle}
-                width={layout.trickCardWidth}
-                height={layout.trickCardHeight}
-                highlighted={matchesTrump}
-                hideTrumpBadges={!rev.decidedTrump}
-              />
+            <View
+              style={[
+                styles.trickCardWrap,
+                offset,
+                {
+                  zIndex: isWinner ? 30 : order,
+                  elevation: isWinner ? 12 : order,
+                },
+              ]}
+            >
+              <View style={styles.b3CardContainer}>
+                <View
+                  style={[
+                    styles.b3OrderBadge,
+                    order === 1 && styles.b3OrderBadgeFirst,
+                    isWinner && styles.b3OrderBadgeWinner,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.b3OrderText,
+                      (order === 1 || isWinner) && styles.b3OrderTextDark,
+                    ]}
+                  >
+                    {isWinner ? `${order} ★` : `${order}`}
+                  </Text>
+                </View>
+                <PlayingCard
+                  card={entry.card}
+                  trumpSuit={rev.decidedTrump ?? 'clubs'}
+                  topTrumpMode={state.roundTopTrumpMode}
+                  language={state.settings.language}
+                  faceStyle={faceStyle}
+                  width={layout.trickCardWidth}
+                  height={layout.trickCardHeight}
+                  highlighted={isWinner}
+                  playable={isWinner}
+                  dimmed={isLoser}
+                  hideTrumpBadges={!rev.decidedTrump}
+                />
+              </View>
             </View>
           );
         };
@@ -892,26 +981,6 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
               {renderRevSlot(0, { transform: [{ translateY: offsetY }] })}
             </View>
 
-            {rev.decidedTrump && (
-              <View style={styles.dominantCallout}>
-                <Text
-                  style={[
-                    styles.dominantCalloutGlyph,
-                    {
-                      color: isRedSuit(rev.decidedTrump)
-                        ? '#FF6B73'
-                        : PALETTE.textPrimary,
-                    },
-                  ]}
-                >
-                  {SUIT_GLYPH[rev.decidedTrump]}
-                </Text>
-                <Text style={styles.dominantCalloutText}>
-                  {t.revealDecidedBanner(t.suitNames[rev.decidedTrump])}
-                </Text>
-              </View>
-            )}
-
             {rev.needsRedeal && (
               <View style={styles.redealCallout}>
                 <Text style={styles.redealCalloutText}>
@@ -926,6 +995,104 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
           </View>
         );
       }
+    }
+
+    // Phase: Post-Deal Checks (<=13 points redeal & All 4 Queens order/reshuffle)
+    if (state.phase === 'dealCheck' && state.dealCheck) {
+      const dc = state.dealCheck;
+      const fourQueens = [
+        createCard('clubs', 'Q'),
+        createCard('spades', 'Q'),
+        createCard('hearts', 'Q'),
+        createCard('diamonds', 'Q'),
+      ];
+      const miniW = Math.max(44, Math.round(layout.trickCardWidth * 0.78));
+      const miniH = Math.round(miniW * 1.42);
+
+      if (dc.kind === 'lowPointsRedeal') {
+        return (
+          <View style={styles.promptPanel}>
+            <Text style={styles.promptTitle}>
+              {t.lowPointsRedealTitle(t.seatNames[dc.seat], dc.handPoints ?? 0)}
+            </Text>
+          </View>
+        );
+      }
+
+      if (dc.kind === 'fourQueensHumanPrompt') {
+        return (
+          <View style={styles.promptPanel}>
+            <Text style={styles.promptTitle}>{t.fourQueensHumanTitle}</Text>
+            <Text style={styles.promptDesc}>{t.fourQueensHumanDesc}</Text>
+            <View style={styles.fourQueensRow}>
+              {fourQueens.map((q) => (
+                <PlayingCard
+                  key={q.id}
+                  card={q}
+                  trumpSuit={state.trumpSuit}
+                  topTrumpMode={state.roundTopTrumpMode}
+                  language={state.settings.language}
+                  faceStyle={faceStyle}
+                  width={miniW}
+                  height={miniH}
+                  highlighted
+                />
+              ))}
+            </View>
+            <View style={styles.swapBtnRow}>
+              <Pressable
+                onPress={handleOrderFourQueens}
+                style={({ pressed }) => [
+                  styles.swapPrimaryBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.swapPrimaryBtnText}>
+                  {t.fourQueensOrderBtn}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={handleRedealFourQueens}
+                style={({ pressed }) => [
+                  styles.swapSecondaryBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text style={styles.swapSecondaryBtnText}>
+                  {t.fourQueensReshuffleBtn}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        );
+      }
+
+      // fourQueensAutoRedeal or fourQueensAiDecision
+      const titleText =
+        dc.kind === 'fourQueensAiDecision' && dc.aiOrdered
+          ? t.fourQueensAiOrderedTitle(t.seatNames[dc.seat])
+          : t.fourQueensAutoRedealTitle(t.seatNames[dc.seat]);
+
+      return (
+        <View style={styles.promptPanel}>
+          <Text style={styles.promptTitle}>{titleText}</Text>
+          <View style={styles.fourQueensRow}>
+            {fourQueens.map((q) => (
+              <PlayingCard
+                key={q.id}
+                card={q}
+                trumpSuit={state.trumpSuit}
+                topTrumpMode={state.roundTopTrumpMode}
+                language={state.settings.language}
+                faceStyle={faceStyle}
+                width={miniW}
+                height={miniH}
+                highlighted
+              />
+            ))}
+          </View>
+        </View>
+      );
     }
 
     // Phase: Single-Trump Partner Swap («Отдача последнего козыря»)
@@ -1230,6 +1397,13 @@ export const GameTableScreen: React.FC<GameTableScreenProps> = ({
                 <View style={styles.feltEggsChip}>
                   <Text style={styles.feltEggsText}>
                     🥚 +{state.pendingEggsBonus}
+                  </Text>
+                </View>
+              )}
+              {state.orderedFourQueensTeam !== null && (
+                <View style={styles.feltOrderChip}>
+                  <Text style={styles.feltOrderText}>
+                    {t.fourQueensActiveBadge}
                   </Text>
                 </View>
               )}
@@ -1867,5 +2041,55 @@ const styles = StyleSheet.create({
   watermarkGlyphSlim: {
     fontSize: 38,
     lineHeight: 42,
+  },
+  b3CardContainer: {
+    alignItems: 'center',
+  },
+  b3OrderBadge: {
+    marginBottom: -8,
+    zIndex: 4,
+    backgroundColor: 'rgba(8, 30, 22, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+  },
+  b3OrderBadgeFirst: {
+    backgroundColor: '#D6B152',
+    borderColor: '#FFF0B8',
+  },
+  b3OrderBadgeWinner: {
+    backgroundColor: PALETTE.gold,
+    borderColor: '#FFFFFF',
+    borderWidth: 1.5,
+  },
+  b3OrderText: {
+    color: PALETTE.textPrimary,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  b3OrderTextDark: {
+    color: '#191204',
+  },
+  fourQueensRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: 10,
+  },
+  feltOrderChip: {
+    backgroundColor: 'rgba(229, 185, 78, 0.25)',
+    borderWidth: 1,
+    borderColor: PALETTE.gold,
+    borderRadius: 9,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  feltOrderText: {
+    color: PALETTE.goldSoft,
+    fontSize: 11,
+    fontWeight: '800',
   },
 });

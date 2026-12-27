@@ -8,16 +8,20 @@ import {
   decideTrumpFromFourCards,
   DEFAULT_SETTINGS,
   evaluateRoundOutcome,
+  findFourQueensHolder,
   findJackOfClubsHolder,
+  findLowPointsHand,
   getAllowedRevealStyles,
   getImmediateReshuffleReason,
   getLegalSwapReturnCards,
   getNextSeat,
   getPartnerSeat,
+  getTeamForSeat,
   getTrumpCardsInHand,
   isCardPlayable,
   isPermanentFaceCard,
   isSeatTrumpOwner,
+  isTopTrump,
   resolveTrick,
   shuffleDeck,
   sortHand,
@@ -52,6 +56,16 @@ function dealPreTrumpHands(
   };
 }
 
+function shouldAiOrderFourQueens(
+  hand: Card[],
+  trumpSuit: Suit,
+  topTrumpMode: GameSettings['topTrumpMode']
+): boolean {
+  const trumps = getTrumpCardsInHand(hand, trumpSuit, topTrumpMode);
+  const hasTop = trumps.some((c) => isTopTrump(c, topTrumpMode));
+  return (hasTop && trumps.length >= 6) || trumps.length >= 7;
+}
+
 /**
  * Starts a brand-new session (resets game wins to 0:0) or a fresh game within an existing session.
  * Round 1 ALWAYS deals all 32 cards and lets whoever holds ♣J («трефовый валет») choose the first trump!
@@ -65,11 +79,18 @@ export function createNewMatch(
     totalRoundsPlayed: number;
   }
 ): GameState {
-  const mergedSettings: GameSettings = { ...DEFAULT_SETTINGS, ...settings };
+  const mergedSettings: GameSettings = {
+    ...DEFAULT_SETTINGS,
+    ...settings,
+    aiSeatDifficulties: {
+      ...DEFAULT_SETTINGS.aiSeatDifficulties,
+      ...(settings.aiSeatDifficulties ?? {}),
+    },
+  };
   const hands = dealPreTrumpHands(mergedSettings.topTrumpMode, rng);
   const jackHolder = findJackOfClubsHolder(hands);
 
-  return {
+  const baseState: GameState = {
     phase: 'chooseFirstTrump',
     roundNumber: 1,
     totalRoundsPlayed: carrySession?.totalRoundsPlayed ?? 0,
@@ -77,6 +98,8 @@ export function createNewMatch(
     roundTopTrumpMode: mergedSettings.topTrumpMode,
     trumpChooserSeat: jackHolder,
     trumpReveal: null,
+    dealCheck: null,
+    orderedFourQueensTeam: null,
     trumpSwap: null,
     lastRevealStyle: null,
     hands,
@@ -99,6 +122,24 @@ export function createNewMatch(
     lastRoundSummary: null,
     settings: mergedSettings,
   };
+
+  if (mergedSettings.redealUnder13Points) {
+    const low = findLowPointsHand(hands, 13);
+    if (low) {
+      return {
+        ...baseState,
+        phase: 'dealCheck',
+        dealCheck: {
+          kind: 'lowPointsRedeal',
+          seat: low.seat,
+          handPoints: low.points,
+          beforeFirstTrump: true,
+        },
+      };
+    }
+  }
+
+  return baseState;
 }
 
 /**
@@ -116,24 +157,21 @@ export function selectFirstTrump(state: GameState, suit: Suit): GameState {
     3: sortHand(state.hands[3], suit, mode),
   };
 
-  return enterPostDealPhase({
-    ...state,
-    trumpSuit: suit,
-    hands: sortedHands,
-    currentTurn: state.trumpChooserSeat,
-    trickLeader: state.trumpChooserSeat,
-  });
+  return enterDealChecksOrPlay(
+    {
+      ...state,
+      trumpSuit: suit,
+      hands: sortedHands,
+      currentTurn: state.trumpChooserSeat,
+      trickLeader: state.trumpChooserSeat,
+    },
+    true // low-points already checked on Round 1 deal
+  );
 }
 
 /**
  * Advances to the next round in the current game, OR starts the next game in the session
  * (keeping cumulative `teamAGamesWon` / `teamBGamesWon` intact!) if the 12-point game just ended.
- *
- * On Round 2+:
- * - Rotates trump chooser clockwise.
- * - If only `openTop` is enabled (both `allowBlindThree` and `allowFourTableCards` are OFF),
- *   immediately opens the top card without prompting.
- * - Otherwise enters `chooseRevealStyle` so the starter picks among the allowed styles.
  */
 export function startNextRound(
   state: GameState,
@@ -155,6 +193,8 @@ export function startNextRound(
     roundTopTrumpMode: state.settings.topTrumpMode,
     trumpChooserSeat: nextChooser,
     trumpReveal: null,
+    dealCheck: null,
+    orderedFourQueensTeam: null,
     trumpSwap: null,
     hands: emptyHands(),
     currentTrick: [],
@@ -420,14 +460,17 @@ export function pickBlindThreeTrump(state: GameState, suit: Suit): GameState {
     cursor += 8;
   }
 
-  return enterPostDealPhase({
-    ...state,
-    trumpSuit: suit,
-    trumpReveal: null,
-    hands,
-    currentTurn: chooser,
-    trickLeader: chooser,
-  });
+  return enterDealChecksOrPlay(
+    {
+      ...state,
+      trumpSuit: suit,
+      trumpReveal: null,
+      hands,
+      currentTurn: chooser,
+      trickLeader: chooser,
+    },
+    false
+  );
 }
 
 export function finalizeTrumpReveal(state: GameState): GameState {
@@ -454,14 +497,17 @@ export function finalizeTrumpReveal(state: GameState): GameState {
       cursor += 8;
     }
 
-    return enterPostDealPhase({
-      ...state,
-      trumpSuit: trump,
-      trumpReveal: null,
-      hands,
-      currentTurn: chooser,
-      trickLeader: chooser,
-    });
+    return enterDealChecksOrPlay(
+      {
+        ...state,
+        trumpSuit: trump,
+        trumpReveal: null,
+        hands,
+        currentTurn: chooser,
+        trickLeader: chooser,
+      },
+      false
+    );
   }
 
   if (reveal.style === 'fourTableCards') {
@@ -471,17 +517,178 @@ export function finalizeTrumpReveal(state: GameState): GameState {
       hands[entry.seat] = sortHand(combined, trump, mode);
     }
 
-    return enterPostDealPhase({
-      ...state,
-      trumpSuit: trump,
-      trumpReveal: null,
-      hands,
-      currentTurn: chooser,
-      trickLeader: chooser,
-    });
+    // Low-points (<=13) redeal is auto-skipped in B3 (fourTableCards)
+    return enterDealChecksOrPlay(
+      {
+        ...state,
+        trumpSuit: trump,
+        trumpReveal: null,
+        hands,
+        currentTurn: chooser,
+        trickLeader: chooser,
+      },
+      true
+    );
   }
 
   return state;
+}
+
+/**
+ * Checks optional post-deal rules before entering single-trump swap / play:
+ * 1. Low-points redeal (<= 13 pts in any 8-card hand, auto-skipped in B3 / fourTableCards)
+ * 2. All 4 Queens rule (auto-reshuffle OR Order Game — must take all 8 tricks or lose 4 pts)
+ */
+export function enterDealChecksOrPlay(
+  state: GameState,
+  skipLowPointsCheck = false
+): GameState {
+  const skipLow =
+    skipLowPointsCheck || state.lastRevealStyle === 'fourTableCards';
+
+  if (state.settings.redealUnder13Points && !skipLow) {
+    const low = findLowPointsHand(state.hands, 13);
+    if (low) {
+      return {
+        ...state,
+        phase: 'dealCheck',
+        dealCheck: {
+          kind: 'lowPointsRedeal',
+          seat: low.seat,
+          handPoints: low.points,
+        },
+      };
+    }
+  }
+
+  if (state.settings.fourQueensRule !== 'off') {
+    const queensSeat = findFourQueensHolder(state.hands);
+    if (queensSeat !== null) {
+      if (state.settings.fourQueensRule === 'autoReshuffle') {
+        return {
+          ...state,
+          phase: 'dealCheck',
+          dealCheck: {
+            kind: 'fourQueensAutoRedeal',
+            seat: queensSeat,
+          },
+        };
+      }
+      if (queensSeat === 0) {
+        return {
+          ...state,
+          phase: 'dealCheck',
+          dealCheck: {
+            kind: 'fourQueensHumanPrompt',
+            seat: 0,
+          },
+        };
+      }
+      const aiOrdered = shouldAiOrderFourQueens(
+        state.hands[queensSeat],
+        state.trumpSuit,
+        state.roundTopTrumpMode
+      );
+      return {
+        ...state,
+        phase: 'dealCheck',
+        dealCheck: {
+          kind: 'fourQueensAiDecision',
+          seat: queensSeat,
+          aiOrdered,
+        },
+      };
+    }
+  }
+
+  return enterPostDealPhase({
+    ...state,
+    dealCheck: null,
+  });
+}
+
+/**
+ * Redeals the current round in place (preserving scores, game wins, and starter seat on Round 2+).
+ */
+export function redealCurrentRound(
+  state: GameState,
+  rng: () => number = Math.random
+): GameState {
+  if (state.roundNumber === 1) {
+    const fresh = createNewMatch(state.settings, rng, {
+      teamAGamesWon: state.teamAGamesWon,
+      teamBGamesWon: state.teamBGamesWon,
+      totalRoundsPlayed: state.totalRoundsPlayed,
+    });
+    return {
+      ...fresh,
+      teamAScore: state.teamAScore,
+      teamBScore: state.teamBScore,
+      pendingEggsBonus: state.pendingEggsBonus,
+      hadEggsInCurrentGame: state.hadEggsInCurrentGame,
+    };
+  }
+
+  const chooser = state.trumpChooserSeat;
+  const resetRound: GameState = {
+    ...state,
+    phase: 'chooseRevealStyle',
+    roundTopTrumpMode: state.settings.topTrumpMode,
+    trumpReveal: null,
+    dealCheck: null,
+    orderedFourQueensTeam: null,
+    trumpSwap: null,
+    hands: emptyHands(),
+    currentTrick: [],
+    currentTurn: chooser,
+    trickLeader: chooser,
+    lastCompletedTrick: null,
+    playedCards: [],
+    teamARoundPoints: 0,
+    teamBRoundPoints: 0,
+    teamATricks: 0,
+    teamBTricks: 0,
+    lastRoundSummary: null,
+  };
+
+  if (state.lastRevealStyle) {
+    return startTrumpReveal(resetRound, state.lastRevealStyle, rng);
+  }
+  const allowed = getAllowedRevealStyles(state.settings);
+  if (allowed.length === 1) {
+    return startTrumpReveal(resetRound, allowed[0], rng);
+  }
+  return resetRound;
+}
+
+/**
+ * Player (or AI) with all 4 Queens chooses to ORDER the game (must take all 8 tricks or lose 4 pts).
+ */
+export function acceptFourQueensOrder(state: GameState): GameState {
+  if (state.phase !== 'dealCheck' || !state.dealCheck) return state;
+  const team = getTeamForSeat(state.dealCheck.seat);
+  return enterPostDealPhase({
+    ...state,
+    dealCheck: null,
+    orderedFourQueensTeam: team,
+  });
+}
+
+/**
+ * Resolves a tap-to-continue dealCheck banner (redeal OR AI's 4-Queens order decision).
+ */
+export function confirmDealCheck(
+  state: GameState,
+  rng: () => number = Math.random
+): GameState {
+  if (state.phase !== 'dealCheck' || !state.dealCheck) return state;
+  if (
+    state.dealCheck.kind === 'fourQueensAiDecision' &&
+    state.dealCheck.aiOrdered
+  ) {
+    return acceptFourQueensOrder(state);
+  }
+  return redealCurrentRound(state, rng);
 }
 
 function executeCardSwap(
@@ -833,9 +1040,13 @@ export function collectCompletedTrick(state: GameState): GameState {
     trick.caughtQueenOfClubs &&
     trick.caughtQueenTeam !== null;
 
+  const fourQueensFailed =
+    state.orderedFourQueensTeam !== null &&
+    trick.winnerTeam !== state.orderedFourQueensTeam;
+
   const allCardsPlayed = state.hands[0].length === 0;
 
-  if (immediateQueenCatch || allCardsPlayed) {
+  if (fourQueensFailed || immediateQueenCatch || allCardsPlayed) {
     const outcome = evaluateRoundOutcome({
       roundNumber: state.roundNumber,
       teamAPoints: teamARoundPoints,
@@ -851,8 +1062,10 @@ export function collectCompletedTrick(state: GameState): GameState {
       matchScoreLimit: state.settings.matchScoreLimit,
       scoringMode: state.settings.scoringMode,
       shutoutRule: state.settings.shutoutRule,
+      eggsRule: state.settings.eggsRule,
       even30Rule: state.settings.even30Rule,
       caughtQueenTeam: immediateQueenCatch ? trick.caughtQueenTeam : null,
+      fourQueensFailedTeam: fourQueensFailed ? state.orderedFourQueensTeam : null,
     });
 
     const winnerTeam: Team | null = outcome.summary.roundWinnerTeam;
@@ -861,6 +1074,7 @@ export function collectCompletedTrick(state: GameState): GameState {
       ...state,
       phase: outcome.summary.gameWinner ? 'gameOver' : 'roundOver',
       totalRoundsPlayed: state.totalRoundsPlayed + 1,
+      orderedFourQueensTeam: null,
       currentTrick: [],
       teamARoundPoints,
       teamBRoundPoints,
